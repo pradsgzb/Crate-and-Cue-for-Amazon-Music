@@ -25,6 +25,7 @@
       ],
       "js": [
         "panel.js",
+        "features/albums/records.js",
         "features/albums/input.js",
         "album-page.js",
         "features/albums/view.js",

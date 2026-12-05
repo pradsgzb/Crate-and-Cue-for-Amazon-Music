@@ -40,7 +40,7 @@ function mountAlbumCollector(root) {
     render();
   }
   const panel = makeAlbumView(root, {
-    start, resume: () => continueRun('resume'), retryErrors: () => continueRun('retryErrors'),
+    start, resume: () => continueRun('resume'), retryFailed: outcome => continueRun('retryFailed', outcome),
     pause: () => pauseRun(), history: viewSaved
   }, clearSelection);
   const output = document.createElement('script');
@@ -93,7 +93,7 @@ function mountAlbumCollector(root) {
     return op;
   }
 
-  async function start(text) {
+  async function start(text, skipProcessed) {
     await ready;
     if (starting) return;
     const parsed = parseAlbumList(text);
@@ -103,23 +103,23 @@ function mountAlbumCollector(root) {
     try {
       accept(await rpc('get'));
       if (owner === 'other' || (owner === 'here' && job?.active)) throw Error('There is already a run in progress.');
-      if (job && !confirm('Replace the current list and its saved log? Copy any matched URLs you want to keep first.')) return;
-      selectRun(await rpc('start', {...revision(), rows: parsed.rows}));
+      if (job && !confirm('Replace the saved list and its detailed log? Completed album outcomes will be kept for future searches.')) return;
+      selectRun(await rpc('start', {...revision(), rows: parsed.rows, skipProcessed}));
       if (parsed.duplicates) log(job, 'Skipped ' + parsed.duplicates + ' duplicate title/year entries.');
       sessionStorage.removeItem(navKey);
       launch();
     } finally { starting = false; }
   }
 
-  async function continueRun(op) {
+  async function continueRun(op, outcome) {
     await ready;
     if (starting) return;
     starting = true;
     try {
       await writes;
       accept(await rpc('get'));
-      if (op === 'retryErrors' && selectedId !== job?.id) throw Error('Open the saved results again to select the run.');
-      selectRun(await rpc(op, revision()));
+      if (op === 'retryFailed' && selectedId !== job?.id) throw Error('Open the saved results again to select the run.');
+      selectRun(await rpc(op, {...revision(), outcome}));
       sessionStorage.removeItem(navKey);
       launch();
     } finally { starting = false; }
@@ -302,8 +302,8 @@ function mountAlbumCollector(root) {
       j.rows.filter(row => row.status === status).length + ' ' + status);
     log(j, 'Finished. ' + counts.join(' · ') + '.');
     await save(j);
-    const urls = [...new Set(j.rows.filter(r => r.status === 'matched').map(r => r.url))];
-    if (urls.length) console.log(urls.join('\n'));
+    const lines = albumRecords.matchedLines(j.rows);
+    if (lines.length) console.log(lines.join('\n'));
   }
 
   chrome.storage.onChanged.addListener((changes, area) => {

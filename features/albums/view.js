@@ -9,10 +9,10 @@ function makeAlbumView(root, actions, onDraftChange) {
       </div>
       <p id="format-help" class="hint help" hidden>Paste one title and year per line, separated by a comma, pipe, semicolon, or tab. Title (Year) lists, Markdown groups, and JSON arrays with “Album Name” and “Year” also work.</p>
       <textarea id="albums" spellcheck="false" placeholder="Devdas, 1955&#10;Devdas, 2002"></textarea>
+      <label class="check-option"><input type="checkbox" id="skipProcessed"> Skip previously processed albums</label>
       <div class="actions">
         <button class="primary" id="start">Start new list</button>
         <button class="primary" id="resume">Resume</button>
-        <button id="retryErrors" hidden>Retry errors</button>
         <button id="pause">Pause</button>
         <button id="history">View saved results</button>
       </div>
@@ -21,8 +21,17 @@ function makeAlbumView(root, actions, onDraftChange) {
       <div id="message" class="message" role="status"></div>
     </div>
     <div class="field-card album-results">
-      <div class="field-heading"><label for="urls">Matched album URLs</label><button class="utility" id="copy">Copy URLs</button></div>
+      <div class="field-heading"><label for="urls">Matched album URLs</label><button class="utility" id="copy">Copy list</button></div>
+      <select id="matchFormat" aria-label="Matched list format"><option value="labeled">URL — Album (Year)</option><option value="plain">URLs only</option></select>
       <textarea id="urls" readonly spellcheck="false" placeholder="Matched links appear here."></textarea>
+    </div>
+    <div class="field-card album-failed" id="failedCard" hidden>
+      <div class="field-heading"><label for="failedAlbums">Failed albums</label><button class="utility" id="copyFailed">Copy list</button></div>
+      <div class="actions"><select id="outcome" aria-label="Failed album outcome">
+        <option value="all">All unresolved</option><option value="error">Errors</option>
+        <option value="no match">No match</option><option value="review">Needs review</option>
+      </select><button id="retryFailed" hidden>Retry listed</button></div>
+      <textarea id="failedAlbums" readonly spellcheck="false" placeholder="No albums in this selection."></textarea>
     </div>
     <div class="field-card album-log">
       <div class="field-heading"><label for="logs">Detailed log</label><button class="utility" id="copyLog">Copy log</button></div>
@@ -36,37 +45,74 @@ function makeAlbumView(root, actions, onDraftChange) {
     el('formats').setAttribute('aria-expanded', String(!help.hidden));
   };
   const draft = 'amazonMusic.albumCollector.panel4.draft';
+  const skipKey = 'amazonMusic.albumCollector.skipProcessed';
+  el('skipProcessed').checked = localStorage.getItem(skipKey) === 'true';
+  el('skipProcessed').onchange = () => localStorage.setItem(skipKey, String(el('skipProcessed').checked));
   el('albums').value = localStorage.getItem(draft) || '';
   el('albums').oninput = () => { localStorage.setItem(draft, el('albums').value); message(''); onDraftChange(); };
-  for (const [id, fn] of Object.entries(actions)) {
+  const handlers = {...actions, start: () => actions.start(el('albums').value, el('skipProcessed').checked),
+    retryFailed: () => actions.retryFailed(el('outcome').value)};
+  for (const [id, fn] of Object.entries(handlers)) {
     el(id).onclick = async () => {
-      try { message(''); await fn(el('albums').value); }
+      try { message(''); await fn(); }
       catch (e) { message(e.message); }
     };
   }
   el('copy').onclick = () => copyMusicText(el('urls'), message);
+  el('copyFailed').onclick = () => copyMusicText(el('failedAlbums'), message);
   el('copyLog').onclick = () => copyMusicText(el('logs'), message);
+  const outcomes = Array.from(el('outcome').options, option => ({option, label: option.textContent}));
+  let currentRows = [], canRetry = false;
+  function showMatches() {
+    const text = albumRecords.matchedLines(currentRows, el('matchFormat').value === 'plain').join('\n');
+    if (el('urls').value !== text) el('urls').value = text;
+    el('copy').disabled = !text;
+  }
+  function showFailures() {
+    const failed = currentRows.filter(row => albumRecords.failed(row));
+    el('failedCard').hidden = !failed.length;
+    const select = el('outcome');
+    for (const {option, label} of outcomes) {
+      const count = failed.filter(row => albumRecords.failed(row, option.value)).length;
+      const text = label + ' (' + count + ')';
+      if (option.textContent !== text) option.textContent = text;
+    }
+    const listed = failed.filter(row => albumRecords.failed(row, select.value));
+    const text = listed.map(albumRecords.label).join('\n');
+    if (el('failedAlbums').value !== text) el('failedAlbums').value = text;
+    el('copyFailed').disabled = !listed.length;
+    const retry = el('retryFailed');
+    retry.hidden = !canRetry || !listed.length;
+    retry.textContent = 'Retry listed (' + listed.length + ')';
+  }
+  for (const [id, update] of [['matchFormat', showMatches], ['outcome', showFailures]]) {
+    const select = el(id), key = 'amazonMusic.albumCollector.' + id;
+    const previous = sessionStorage.getItem(key);
+    if ([...select.options].some(option => option.value === previous)) select.value = previous;
+    select.onchange = () => { sessionStorage.setItem(key, select.value); update(); };
+  }
   return {message, render(saved, owner, display, reviewing) {
     const rows = display?.rows || [];
-    const urls = [...new Set(rows.filter(row => row.status === 'matched').map(row => row.url))];
+    currentRows = rows;
+    const urlCount = albumRecords.matchedLines(rows, true).length;
     const running = saved?.active && owner === 'here';
     const busy = running || owner === 'other';
     const canResume = saved && !busy && saved.position < saved.rows.length;
     el('start').hidden = Boolean(busy);
     el('start').classList.toggle('primary', !canResume);
     el('albums').readOnly = Boolean(busy);
+    el('skipProcessed').disabled = Boolean(busy);
     el('pause').hidden = !running;
     el('resume').hidden = !canResume;
     el('history').hidden = Boolean(running);
-    const errors = rows.filter(row => row.status === 'error').length;
-    const retry = el('retryErrors');
-    retry.hidden = !(display && display === saved && !busy && !saved.active && saved.position === rows.length && errors);
-    if (!retry.hidden) retry.textContent = 'Retry errors (' + errors + ')';
-    el('copy').disabled = !urls.length;
+    canRetry = display && display === saved && !busy && !saved.active && saved.position === rows.length;
+    showMatches();
+    showFailures();
     el('copyLog').disabled = !display?.logs?.length;
     const mode = reviewing ? 'Saved results' : running ? 'Running' : display?.position === rows.length ? 'Finished' : 'Paused';
     const processed = rows.filter(row => row.status && row.status !== 'pending').length;
-    const status = display ? mode + ' · ' + processed + '/' + rows.length + ' processed · ' + urls.length + ' URLs'
+    const reused = rows.filter(row => row.reused).length;
+    const status = display ? mode + ' · ' + processed + '/' + rows.length + ' processed · ' + urlCount + ' URLs' + (reused ? ' · ' + reused + ' reused' : '')
       : owner === 'other' ? 'Running in another tab' : 'Ready';
     if (el('status').textContent !== status) el('status').textContent = status;
     el('status').parentElement.dataset.active = String(Boolean(running));
@@ -76,8 +122,6 @@ function makeAlbumView(root, actions, onDraftChange) {
       progress.max = rows.length;
       progress.value = processed;
     }
-    const text = urls.join('\n');
-    if (el('urls').value !== text) el('urls').value = text;
     const logs = el('logs'), lines = (display?.logs || []).join('\n');
     if (lines !== logs.value) {
       const follow = logs.scrollHeight - logs.scrollTop <= logs.clientHeight + 5;

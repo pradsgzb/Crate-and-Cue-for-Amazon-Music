@@ -11,7 +11,7 @@ function parseAlbumList(text) {
       return;
     }
     const releaseYear = Number(year);
-    const key = JSON.stringify([title.normalize('NFKC').toLowerCase(), releaseYear]);
+    const key = albumRecords.key(title, releaseYear);
     if (seen.has(key)) {
       result.duplicates++;
       return;

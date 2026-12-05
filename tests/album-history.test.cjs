@@ -71,3 +71,12 @@ test('explicit history with no saved data leaves the output empty', async () => 
   assert.deepEqual(ui.output(), []);
   assert.match(ui.messages.at(-1), /No saved album results/);
 });
+
+test('matched exports label each album and keep bare URLs available for existing workflows', () => {
+  const records = runInNewContext(readFileSync(join(__dirname, '..', 'features/albums/records.js'), 'utf8') + '\nalbumRecords');
+  const other = {title: 'Another title', year: 2002, status: 'matched', url};
+  const sample = [...rows, other, {title: 'Wrong edition', year: 1999, status: 'review', url}];
+  assert.deepEqual(Array.from(records.matchedLines(sample)), [url + ' — Example (2001)', url + ' — Another title (2002)']);
+  assert.deepEqual(Array.from(records.matchedLines(sample, true)), [url]);
+  assert.deepEqual(Array.from(records.matchedLines([{status: 'matched', url}])), [url]);
+});

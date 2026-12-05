@@ -79,7 +79,7 @@ function createMusicPanel(features) {
       }
       button:hover:enabled { background: #304253; }
       button:disabled { background: transparent; color: #8c9ba9; border-color: #33404c; cursor: default; }
-      button:focus-visible, a:focus-visible, textarea:focus-visible, summary:focus-visible, #rail:focus-visible {
+      button:focus-visible, a:focus-visible, textarea:focus-visible, select:focus-visible, input:focus-visible, summary:focus-visible, #rail:focus-visible {
         outline: 2px solid var(--accent);
         outline-offset: 2px;
       }
@@ -128,11 +128,15 @@ function createMusicPanel(features) {
       }
       .album-input { --share: 3; }
       .album-results { --share: 2; }
+      .album-failed { --share: 1.5; }
       .album-log { --share: 4; }
       .playlist-input { --share: 4; }
       .playlist-log { --share: 5; }
       .field-heading { flex: none; flex-wrap: wrap; justify-content: space-between; gap: 3px 8px; }
       label { font-size: 13.5px; font-weight: 650; letter-spacing: -.01em; }
+      .check-option { display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 500; cursor: pointer; }
+      .check-option input { margin: 0; accent-color: var(--accent); }
+      select { align-self: flex-start; max-width: 100%; padding: 4px 7px; border-radius: 6px; border: 1px solid var(--stroke); background: var(--field); color: var(--text); font: inherit; font-size: 12px; }
       .utility { min-height: 26px; padding: 3px 7px; font-size: 11.5px; color: #c5e5e3; background: transparent; }
       textarea {
         flex: 1 0 0;
@@ -177,6 +181,9 @@ function createMusicPanel(features) {
         #albums-view { grid-template-rows: minmax(min-content, 2fr) minmax(min-content, 3fr); }
         .album-input { grid-row: 1 / span 2; }
         .album-results, .album-log { grid-column: 2; }
+        #albums-view:has(.album-failed:not([hidden])) { grid-template-rows: minmax(min-content, 2fr) minmax(min-content, 1.5fr) minmax(min-content, 3fr); }
+        #albums-view:has(.album-failed:not([hidden])) .album-input { grid-row: 1 / span 3; }
+        .album-failed { grid-column: 2; }
       }
       @media (max-height: 700px) {
         .brandbar { padding-block: 9px 7px; }

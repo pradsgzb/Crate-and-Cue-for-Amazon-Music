@@ -1,8 +1,10 @@
 'use strict';
+importScripts('features/albums/records.js');
 
 const markets = ['https://music.amazon.in', 'https://music.amazon.com'];
 const storageKey = origin => 'collector.4.' + origin;
 const ownerKey = origin => 'owner.' + origin;
+const historyKey = (origin, row) => 'collector.history.1.' + origin + '.' + albumRecords.key(row.title, row.year);
 let operations = Promise.resolve();
 
 function inOrder(fn) {
@@ -43,6 +45,38 @@ async function handlePlaylist(msg, sender, origin) {
   return {};
 }
 
+function archiveResults(origin, rows) {
+  const entries = {};
+  for (const row of rows) {
+    if (!row.title || !row.year || !(albumRecords.failed(row) || (row.status === 'matched' && row.url))) continue;
+    const result = {status: row.status};
+    if (row.url && row.status === 'matched') result.url = row.url;
+    if (row.detail) result.detail = row.detail;
+    if (row.status === 'review' && row.candidates?.length) result.candidates = row.candidates;
+    entries[historyKey(origin, row)] = result;
+  }
+  return entries;
+}
+
+async function newAlbumRun(msg, origin, archived) {
+  const history = msg.skipProcessed === true
+    ? {...await chrome.storage.local.get(msg.rows.map(row => historyKey(origin, row))), ...archived}
+    : {};
+  const rows = msg.rows.map(({title, year}) => {
+    const previous = history[historyKey(origin, {title, year})];
+    return previous ? {title, year, ...previous, reused: true} : {title, year, status: 'pending'};
+  });
+  const reused = rows.filter(row => row.reused).length;
+  const message = 'Started ' + rows.length + ' albums.' + (msg.skipProcessed === true
+    ? ' Reused ' + reused + ' previous results. Queued ' + (rows.length - reused) + ' searches.' : '');
+  const logs = [new Date().toLocaleTimeString() + '  ' + message];
+  for (const row of rows.filter(row => row.reused)) {
+    logs.push('Reused ' + albumRecords.label(row) + ' — ' + row.status + (row.url ? ' ' + row.url : ''));
+    for (const c of row.candidates || []) logs.push('  ' + c.actualTitle + ' · ' + (c.years?.join('/') || 'year unavailable') + ' · ' + c.url);
+  }
+  return {id: crypto.randomUUID(), position: 0, rows, cache: {}, logs, revision: 0};
+}
+
 async function handle(msg, tabId, origin) {
   const key = storageKey(origin);
   const ownerName = ownerKey(origin);
@@ -54,30 +88,33 @@ async function handle(msg, tabId, origin) {
   if ((saved?.id ?? null) !== msg.id || (saved?.revision ?? 0) !== msg.revision)
     throw Error('The saved run changed. Reopen the panel to load its latest progress.');
 
-  if (['start', 'resume', 'retryErrors'].includes(msg.op)) {
+  if (['start', 'resume', 'retryErrors', 'retryFailed'].includes(msg.op)) {
     if (await activePlaylist(origin)) throw Error('Wait for the playlist import to finish on this marketplace.');
+    if (owner != null && saved?.active && msg.op === 'start') throw Error('A collection is already in progress.');
     if (msg.op === 'resume' && (!saved || saved.position >= saved.rows.length)) throw Error('No unfinished run to resume.');
-    const job = msg.op === 'start' ? {
-      id: crypto.randomUUID(), position: 0, rows: msg.rows.map(({title, year}) => ({title, year, status: 'pending'})),
-      cache: {}, logs: [], revision: 0
-    } : saved;
-    let message = msg.op === 'start' ? 'Started ' + job.rows.length + ' albums.' : 'Resumed the saved run.';
-    if (msg.op === 'retryErrors') {
+    // Archive outcomes before a replacement or retry can discard them. Store
+    // the archive and new checkpoint together, including pre-upgrade runs.
+    const archived = msg.op === 'resume' ? {} : archiveResults(origin, saved?.rows || []);
+    const job = msg.op === 'start' ? await newAlbumRun(msg, origin, archived) : saved;
+    let message = 'Resumed the saved run.';
+    if (msg.op === 'retryErrors' || msg.op === 'retryFailed') {
       if (!job || owner != null || job.position < job.rows.length || job.active)
-        throw Error('Finish the saved run before retrying its errors.');
-      const first = job.rows.findIndex(row => row.status === 'error');
-      if (first === -1) throw Error('This run has no errors to retry.');
-      const errors = job.rows.filter(row => row.status === 'error');
-      job.rows = job.rows.map(row => row.status === 'error'
+        throw Error('Finish the saved run before retrying failed albums.');
+      const outcome = msg.op === 'retryErrors' ? 'error' : msg.outcome;
+      const retry = row => albumRecords.failed(row, outcome);
+      const first = job.rows.findIndex(retry);
+      if (first === -1) throw Error('There are no failed albums in this selection.');
+      const count = job.rows.filter(retry).length;
+      job.rows = job.rows.map(row => retry(row)
         ? {title: row.title, year: row.year, status: 'pending'} : row);
       job.position = first;
       job.cache = {};
-      message = 'Retrying ' + errors.length + ' failed album' + (errors.length === 1 ? '.' : 's.');
+      message = 'Retrying ' + count + ' failed album' + (count === 1 ? '.' : 's.');
     }
     job.active = true;
     job.revision++;
-    job.logs.push(new Date().toLocaleTimeString() + '  ' + message);
-    await chrome.storage.local.set({[key]: job});
+    if (msg.op !== 'start') job.logs.push(new Date().toLocaleTimeString() + '  ' + message);
+    await chrome.storage.local.set({...archived, [key]: job});
     await chrome.storage.session.set({[ownerName]: tabId});
     return {job, owner: 'here'};
   }

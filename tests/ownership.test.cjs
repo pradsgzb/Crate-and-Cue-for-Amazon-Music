@@ -3,7 +3,7 @@ const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
-const {runInNewContext} = require('node:vm');
+const {createContext, runInContext} = require('node:vm');
 const {webcrypto} = require('node:crypto');
 const worker = readFileSync(join(__dirname, '..', 'background.js'), 'utf8');
 
@@ -28,7 +28,9 @@ function load() {
       async sendMessage(_tabId, _msg, {documentId}) { return {alive: liveDocuments.has(documentId)}; }
     }
   };
-  runInNewContext(worker, {chrome, crypto: webcrypto, URL});
+  const context = createContext({chrome, crypto: webcrypto, URL});
+  context.importScripts = path => runInContext(readFileSync(join(__dirname, '..', path), 'utf8'), context);
+  runInContext(worker, context);
   return {
     liveDocuments,
     send(msg, doc = 'first', host = 'in') {
@@ -93,4 +95,57 @@ test('retry requeues only errors from a finished run and preserves its history a
   assert.deepEqual(structuredClone(retried.rows), structuredClone(job.rows).map((row, i) =>
     statuses[i] === 'error' ? {...rows[i], status: 'pending'} : row));
   assert.match((await op('retryErrors', revision(retried), 'second')).error, /another tab/);
+});
+
+test('new lists can reuse completed outcomes across replacements, scoped to title, year and marketplace', async () => {
+  const env = load();
+  let run = null;
+  const revision = () => ({id: run?.id ?? null, revision: run?.revision ?? 0});
+  const op = async (name, args = {}) => {
+    const response = await env.send({channel: 'collector', op: name, ...revision(), ...args});
+    assert.ifError(response.error);
+    return response.value;
+  };
+  const start = async (rows, skipProcessed) => { run = (await op('start', {rows, skipProcessed})).job; };
+  const checkpoint = async position => {
+    run.active = false;
+    run.position = position;
+    run.revision = (await op('save', {job: run})).revision;
+  };
+  const titles = ['First Film', 'Don', 'Absent', 'Unreadable', 'Unfinished'];
+  const rows = titles.map(title => ({title, year: 1978}));
+  const url = 'https://music.amazon.in/albums/B000000001';
+  await start(rows, false);
+  Object.assign(run.rows[0], {status: 'matched', url});
+  Object.assign(run.rows[1], {status: 'review', candidates: [{url, actualTitle: 'Don', years: [1978]}]});
+  run.rows[2].status = 'no match';
+  run.rows[3].status = 'error';
+  await checkpoint(4);
+
+  // Replace the paused list while filtering is off. Its completed outcomes must
+  // still be available to a future list, even after a different list is saved.
+  await start([rows[0]], false);
+  assert.equal(run.rows[0].status, 'pending');
+  await checkpoint(0);
+  const more = [{title: 'ＦＩＲＳＴ   film', year: 1978}, {...rows[0], year: 2006}, ...rows.slice(1)];
+  await start(more, true);
+  assert.deepEqual(structuredClone(run.rows).map(r => r.status),
+    ['matched', 'pending', 'review', 'no match', 'error', 'pending']);
+  assert.equal(run.rows[0].url, url);
+  assert.equal(run.rows[0].title, more[0].title);
+  assert.equal(run.rows[2].candidates[0].url, url);
+  assert.match(run.logs[0], /Reused 4 previous results/);
+  run.rows.filter(r => r.status === 'pending').forEach(r => {r.status = 'no match';});
+  await checkpoint(run.rows.length);
+  run = (await op('retryFailed', {outcome: 'all'})).job;
+  assert.deepEqual(structuredClone(run.rows).map(r => r.status), ['matched', ...Array(5).fill('pending')]);
+  assert.equal(run.position, 1);
+  Object.assign(run.rows[1], {status: 'matched', url});
+  await checkpoint(2);
+  await start(more, true);
+  assert.equal(run.rows[1].status, 'matched');
+  assert.equal(run.rows[2].status, 'review');
+  assert.ok(run.rows.every(r => r.reused));
+  const us = await env.send({channel: 'collector', op: 'start', id: null, revision: 0, rows, skipProcessed: true}, 'second', 'com');
+  assert.ok(us.value.job.rows.every(r => r.status === 'pending'));
 });

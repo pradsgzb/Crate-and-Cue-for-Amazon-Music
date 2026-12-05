@@ -4,7 +4,8 @@ const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
 const {runInNewContext} = require('node:vm');
 
-const source = readFileSync(join(__dirname, '..', 'collector.js'), 'utf8');
+const source = ['features/albums/records.js', 'collector.js']
+  .map(path => readFileSync(join(__dirname, '..', path), 'utf8')).join('\n');
 const origin = 'https://music.amazon.in';
 const verified = origin + '/albums/B000000001';
 const queries = ['Doctor Original Motion Picture Soundtrack 1941', 'Doctor 1941', 'Doctor'];
