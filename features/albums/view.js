@@ -12,6 +12,7 @@ function makeAlbumView(root, actions, onDraftChange) {
       <div class="actions">
         <button class="primary" id="start">Start new list</button>
         <button class="primary" id="resume">Resume</button>
+        <button id="retryErrors" hidden>Retry errors</button>
         <button id="pause">Pause</button>
         <button id="history">View saved results</button>
       </div>
@@ -57,10 +58,15 @@ function makeAlbumView(root, actions, onDraftChange) {
     el('pause').hidden = !running;
     el('resume').hidden = !canResume;
     el('history').hidden = Boolean(running);
+    const errors = rows.filter(row => row.status === 'error').length;
+    const retry = el('retryErrors');
+    retry.hidden = !(display && display === saved && !busy && !saved.active && saved.position === rows.length && errors);
+    if (!retry.hidden) retry.textContent = 'Retry errors (' + errors + ')';
     el('copy').disabled = !urls.length;
     el('copyLog').disabled = !display?.logs?.length;
     const mode = reviewing ? 'Saved results' : running ? 'Running' : display?.position === rows.length ? 'Finished' : 'Paused';
-    const status = display ? mode + ' · ' + display.position + '/' + rows.length + ' processed · ' + urls.length + ' URLs'
+    const processed = rows.filter(row => row.status && row.status !== 'pending').length;
+    const status = display ? mode + ' · ' + processed + '/' + rows.length + ' processed · ' + urls.length + ' URLs'
       : owner === 'other' ? 'Running in another tab' : 'Ready';
     if (el('status').textContent !== status) el('status').textContent = status;
     el('status').parentElement.dataset.active = String(Boolean(running));
@@ -68,7 +74,7 @@ function makeAlbumView(root, actions, onDraftChange) {
     progress.hidden = !display || !rows.length;
     if (!progress.hidden) {
       progress.max = rows.length;
-      progress.value = display.position;
+      progress.value = processed;
     }
     const text = urls.join('\n');
     if (el('urls').value !== text) el('urls').value = text;

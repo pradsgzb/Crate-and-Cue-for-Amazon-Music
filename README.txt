@@ -17,11 +17,13 @@ A fresh panel has an empty Matched album URLs field. Editing the input for your 
 2. Album name year
 3. Album name
 
-The collector checks the title and release year, prefers an explicitly labeled original soundtrack among equally dated matches, and excludes singles. Tied editions go into the log for review. A failed page read gets one retry before the collector records an error and advances. Catalog spelling, edition dates and the cards loaded in Amazon's Albums view affect the results.
+The collector checks the title and release year, prefers an explicitly labeled original soundtrack among equally dated matches, and excludes singles. Tied editions go into the log for review. On the album search page, the collector can read album cards and tiles even when Amazon omits the Albums button. The collector advances when Amazon explicitly reports an empty result, or when the current search has loaded other result types and offers no Albums filter. If search results fail to render, the collector retries the page once and then tries the next query in order. If any search remained unreadable and the lookup ends without a verified match or tie, the row is recorded as an error. Catalog spelling, edition dates and the cards loaded in Amazon's Albums view affect the results.
 
 Copy URLs gives you one matched URL per line in input order, including during a run. Copy log includes the attempted queries, candidate URLs, years and outcomes. Pause saves the current album. Resume continues an unfinished list on the same marketplace in the same browser profile. Keep the collector tab open while it works.
 
 Use View saved results to recover the last list's results and log without running any searches. If the current extension has no saved list, the button can recover matched links from the older collector on that marketplace. Start new list asks before replacing a saved run. India and US each keep their own saved list.
+
+To recover from search errors in a finished run, open Album URLs, choose View saved results, then Retry errors. The count on the button is the number of albums to retry. The collector processes only those rows and keeps the original order, previous log and all other results. Pause and Resume also work during a retry. At completion the log lists counts for matched, review, no match and error.
 
 Album input formats
 Paste any one of the following examples into "Album names and years". Use a four-digit film year from 1900 through 2099. For plain text or spreadsheet rows, omit column headers.
@@ -95,7 +97,7 @@ features/playlists/diagnostics.js   Per-song reports and import log checkpoints
 To add a view, define a mount(root) function, list its script before app.js in manifest.json, and register its id, label and mount function in app.js. The mount function can return an onOpen hook. The shell handles navigation, visibility and resizing.
 
 Run the included regression tests from the extension folder with Node.js 20 or later.
-  node --test tests/album-history.test.cjs tests/ownership.test.cjs
+  node --test
 
 For browser debugging, open the Amazon Music tab's DevTools, expand Sources > Content scripts and select Crate & Cue for Amazon Music. For ownership or storage errors, use the service worker inspection link on the extension's chrome://extensions card. After editing files, reload the extension and refresh the player tab.
 

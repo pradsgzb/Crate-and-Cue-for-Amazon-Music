@@ -54,16 +54,29 @@ async function handle(msg, tabId, origin) {
   if ((saved?.id ?? null) !== msg.id || (saved?.revision ?? 0) !== msg.revision)
     throw Error('The saved run changed. Reopen the panel to load its latest progress.');
 
-  if (msg.op === 'start' || msg.op === 'resume') {
+  if (['start', 'resume', 'retryErrors'].includes(msg.op)) {
     if (await activePlaylist(origin)) throw Error('Wait for the playlist import to finish on this marketplace.');
     if (msg.op === 'resume' && (!saved || saved.position >= saved.rows.length)) throw Error('No unfinished run to resume.');
     const job = msg.op === 'start' ? {
       id: crypto.randomUUID(), position: 0, rows: msg.rows.map(({title, year}) => ({title, year, status: 'pending'})),
       cache: {}, logs: [], revision: 0
     } : saved;
+    let message = msg.op === 'start' ? 'Started ' + job.rows.length + ' albums.' : 'Resumed the saved run.';
+    if (msg.op === 'retryErrors') {
+      if (!job || owner != null || job.position < job.rows.length || job.active)
+        throw Error('Finish the saved run before retrying its errors.');
+      const first = job.rows.findIndex(row => row.status === 'error');
+      if (first === -1) throw Error('This run has no errors to retry.');
+      const errors = job.rows.filter(row => row.status === 'error');
+      job.rows = job.rows.map(row => row.status === 'error'
+        ? {title: row.title, year: row.year, status: 'pending'} : row);
+      job.position = first;
+      job.cache = {};
+      message = 'Retrying ' + errors.length + ' failed album' + (errors.length === 1 ? '.' : 's.');
+    }
     job.active = true;
     job.revision++;
-    job.logs.push(new Date().toLocaleTimeString() + '  ' + (msg.op === 'start' ? 'Started ' + job.rows.length + ' albums.' : 'Resumed the saved run.'));
+    job.logs.push(new Date().toLocaleTimeString() + '  ' + message);
     await chrome.storage.local.set({[key]: job});
     await chrome.storage.session.set({[ownerName]: tabId});
     return {job, owner: 'here'};

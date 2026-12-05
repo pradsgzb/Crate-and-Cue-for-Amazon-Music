@@ -59,3 +59,38 @@ test('a closed or replaced playlist document cannot strand the next import', asy
   env.liveDocuments.delete('first');
   assert.ok((await env.send({channel: 'playlist', op: 'claim', token: 'b'}, 'second')).value);
 });
+
+test('retry requeues only errors from a finished run and preserves its history and order', async () => {
+  const env = load();
+  const op = (name, args = {}, doc) => env.send({channel: 'collector', op: name, ...args}, doc);
+  const revision = job => ({id: job.id, revision: job.revision});
+  const statuses = ['matched', 'error', 'review', 'no match', 'error', 'matched'];
+  const rows = statuses.map((_, i) => ({title: 'Album ' + i, year: 2000 + i}));
+  const {value: {job}} = await op('start', {id: null, revision: 0, rows});
+  assert.match((await op('retryErrors', revision(job))).error, /Finish/);
+  job.active = false;
+  job.position = rows.length;
+  job.rows.forEach((row, i) => {
+    row.status = statuses[i];
+    row.detail = 'Original decision ' + i;
+    if (row.status === 'matched') row.url = 'https://music.amazon.in/albums/B00000000' + i;
+  });
+  job.logs.push('old log');
+  job.cache = {old: true};
+  const saved = await op('save', {...revision(job), job});
+  job.revision = saved.value.revision;
+  assert.ok((await env.send({channel: 'playlist', op: 'claim', token: 'test'})).value);
+  assert.match((await op('retryErrors', revision(job))).error, /playlist import/);
+  await env.send({channel: 'playlist', op: 'release', token: 'test'});
+  const {value: {job: retried}} = await op('retryErrors', revision(job));
+  assert.equal(retried.id, job.id);
+  assert.equal(retried.position, 1);
+  assert.equal(retried.revision, job.revision + 1);
+  assert.equal(retried.active, true);
+  assert.deepEqual(Object.keys(retried.cache), []);
+  assert.deepEqual(Array.from(retried.logs).slice(0, -1), Array.from(job.logs));
+  assert.match(retried.logs.at(-1), /Retrying 2 failed albums/);
+  assert.deepEqual(structuredClone(retried.rows), structuredClone(job.rows).map((row, i) =>
+    statuses[i] === 'error' ? {...rows[i], status: 'pending'} : row));
+  assert.match((await op('retryErrors', revision(retried), 'second')).error, /another tab/);
+});

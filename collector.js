@@ -39,7 +39,10 @@ function mountAlbumCollector(root) {
     reviewing = false;
     render();
   }
-  const panel = makeAlbumView(root, {start, resume, pause: () => pauseRun(), history: viewSaved}, clearSelection);
+  const panel = makeAlbumView(root, {
+    start, resume: () => continueRun('resume'), retryErrors: () => continueRun('retryErrors'),
+    pause: () => pauseRun(), history: viewSaved
+  }, clearSelection);
   const output = document.createElement('script');
   output.type = 'application/json';
   output.id = 'am-album-collector-report';
@@ -108,14 +111,15 @@ function mountAlbumCollector(root) {
     } finally { starting = false; }
   }
 
-  async function resume() {
+  async function continueRun(op) {
     await ready;
     if (starting) return;
     starting = true;
     try {
       await writes;
       accept(await rpc('get'));
-      selectRun(await rpc('resume', revision()));
+      if (op === 'retryErrors' && selectedId !== job?.id) throw Error('Open the saved results again to select the run.');
+      selectRun(await rpc(op, revision()));
       sessionStorage.removeItem(navKey);
       launch();
     } finally { starting = false; }
@@ -160,6 +164,7 @@ function mountAlbumCollector(root) {
     const queries = [row.title + ' Original Motion Picture Soundtrack ' + row.year, row.title + ' ' + row.year, row.title];
     const candidates = new Map();
     const attempted = [];
+    const failedQueries = [];
 
     async function readOnce(key, url, read) {
       if (Object.hasOwn(cache, key)) return cache[key];
@@ -186,10 +191,10 @@ function mountAlbumCollector(root) {
       let address = cache.openingTile === key && albumPage.albumUrl(location.href);
       if (!address) {
         await navigate(j, albumPage.searchUrl(query), check);
-        let tile = albumPage.tilesFor(row.title)[0];
+        let tile = albumPage.tilesFor(row.title, batch.widgetOnly)[0];
         if (!tile) {
           await albumPage.search(query, row.title, check);
-          tile = albumPage.tilesFor(row.title)[0];
+          tile = albumPage.tilesFor(row.title, batch.widgetOnly)[0];
         }
         if (!tile || tile.closest('[target="_blank" i]')) throw Error('The matching tile did not expose a same-tab album link.');
         cache.openingTile = key;
@@ -214,7 +219,22 @@ function mountAlbumCollector(root) {
         record('Search ' + (index + 1) + '/3: ' + query);
         await save(j, check);
       }
-      const batch = await readOnce(key, albumPage.searchUrl(query), () => albumPage.search(query, row.title, check));
+      let batch;
+      try {
+        batch = await readOnce(key, albumPage.searchUrl(query), () => albumPage.search(query, row.title, check));
+      } catch (e) {
+        check();
+        if (!(e instanceof albumPage.SearchReadError)) throw e;
+        // The next navigation reconstructs this loop. Persist exhausted queries
+        // just like readable results so a later fallback cannot revisit them.
+        batch = cache[key] = {unavailable: e.message};
+        record(e.message + (index + 1 < queries.length ? ' Continuing with the next search.' : ' All searches attempted.'));
+        await save(j, check);
+      }
+      if (batch.unavailable) {
+        failedQueries.push({query, reason: batch.unavailable});
+        continue;
+      }
       await resolveTile(batch, query, key);
       for (const item of batch.items) {
         const key = 'album ' + item.url;
@@ -236,15 +256,18 @@ function mountAlbumCollector(root) {
       const verified = list.filter(c => c.exact && !c.explicitSingle && c.years.length === 1 && c.years[0] === row.year);
       const soundtracks = verified.filter(c => c.soundtrack);
       const best = soundtracks.length ? soundtracks : verified;
-      if (batch.tiles > 1 || best.length > 1) return {status: 'review', detail: 'Multiple possible album editions. Check the candidates in the log.', candidates: list, queries: attempted};
-      if (best.length === 1) return {status: 'matched', url: best[0].url, candidates: list, queries: attempted};
+      if (batch.tiles > 1 || best.length > 1) return {status: 'review', detail: 'Multiple possible album editions. Check the candidates in the log.', candidates: list, queries: attempted, failedQueries};
+      if (best.length === 1) return {status: 'matched', url: best[0].url, candidates: list, queries: attempted, failedQueries};
       if (!cache['miss ' + key]) {
         cache['miss ' + key] = true;
-        record('No verified title/year match in these results.');
+        record(batch.otherTypesOnly ? 'Amazon returned other result types and offered no Albums filter.' :
+          'No verified title/year match in these results.');
         await save(j, check);
       }
     }
     const list = [...candidates.values()];
+    if (failedQueries.length) return {status: 'error', candidates: list, queries: attempted, failedQueries,
+      detail: failedQueries.length + ' of 3 searches could not be read. No verified match.'};
     const unresolved = list.some(c => c.exact && !c.explicitSingle && c.years.length !== 1);
     return {status: unresolved ? 'review' : 'no match', candidates: list, queries: attempted,
       detail: unresolved ? 'Release year could not be verified.' : 'No matching album in the three searches.'};
@@ -254,6 +277,10 @@ function mountAlbumCollector(root) {
     while (j.position < j.rows.length) {
       check();
       const row = j.rows[j.position];
+      if (row.status && row.status !== 'pending') {
+        j.position++;
+        continue;
+      }
       let result;
       try { result = await lookup(j, row, check); }
       catch (e) {
@@ -271,7 +298,9 @@ function mountAlbumCollector(root) {
     }
     check();
     j.active = false;
-    log(j, 'Finished. ' + j.rows.filter(r => r.status === 'matched').length + ' matched albums.');
+    const counts = ['matched', 'review', 'no match', 'error'].map(status =>
+      j.rows.filter(row => row.status === status).length + ' ' + status);
+    log(j, 'Finished. ' + counts.join(' · ') + '.');
     await save(j);
     const urls = [...new Set(j.rows.filter(r => r.status === 'matched').map(r => r.url))];
     if (urls.length) console.log(urls.join('\n'));

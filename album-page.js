@@ -10,7 +10,11 @@ const albumPage = (() => {
   const pillSelector = '[data-testid$="SearchResultsTypeFilter_Pill_album"]';
   const links = 'a[href*="/albums/"],[primary-href*="/albums/"],[data-href*="/albums/"],[role="link"][href*="/albums/"]';
   const exclude = 'nav,aside,footer,[role="navigation"],[role="dialog"],[role="listbox"],[data-testid*="NowPlaying" i],[data-testid*="PlayQueue" i]';
-  const noResults = /\b(?:no (?:search )?results|no albums found|could(?:n.t| not) find (?:any |results)|did(?:n.t| not) (?:find|match) any)\b/i;
+  const noResults = /^(?:no (?:search )?results|no (?:matching )?albums(?: found)?|(?:we )?(?:could(?:n.t| not) find|did(?:n.t| not) (?:find|match)) (?:any|results))\b/i;
+  const albumWidget = '[data-testid$="SearchResultsWidget_Album" i],[data-testid$="SearchResultsWidget_Albums" i]';
+  const nonAlbumTypes = ['Track', 'Song', 'Artist', 'Playlist', 'Station', 'Podcast']
+    .map(type => '[data-testid$="SearchResultsWidget_' + type + '" i]').join(',');
+  const otherWidget = nonAlbumTypes + ',[data-testid$="SearchResultsWidget_TopResults" i]';
   const month = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
   const datePattern = new RegExp('\\b(?:' + month + '\\.?\\s+(?:\\d{1,2}(?:st|nd|rd|th)?[,]?\\s+)?|\\d{1,2}\\s+' + month + '\\.?[,]?\\s+)((?:19|20)\\d{2})\\b', 'ig');
 
@@ -39,14 +43,14 @@ const albumPage = (() => {
   }
 
   function searchLinks(doc) {
-    return all(main(doc), links).filter(el => shown(el) && !el.closest(exclude));
+    return all(main(doc), links).filter(el => shown(el) && !el.closest(exclude) && !el.closest(otherWidget) && linkUrl(el));
   }
 
   function unlinkedAlbumControls(doc) {
     // Some player builds render a navigable tile without a public href until it opens.
     const root = main(doc);
     return all(root, '[role="link"]:not([href]):not([data-href]):not([primary-href])').filter(el =>
-      shown(el) && !el.closest(exclude) && !el.closest(links) && !el.querySelector(links));
+      shown(el) && !el.closest(exclude) && !el.closest(otherWidget) && !el.closest(links) && !el.querySelector(links));
   }
 
   function hasTitle(labels, title) {
@@ -65,8 +69,9 @@ const albumPage = (() => {
     return el;
   }
 
-  function matchesOnPage(doc, title, candidates) {
+  function matchesOnPage(doc, title, candidates, widgetOnly) {
     for (const el of searchLinks(doc)) {
+      if (widgetOnly && !el.closest(albumWidget)) continue;
       const url = linkUrl(el);
       if (!url) continue;
       const card = matchingCard(el, url);
@@ -189,26 +194,52 @@ const albumPage = (() => {
   const path = () => location.pathname.replace(/\/$/, '');
   const searchPath = q => { try { return clean(decodeURIComponent(path())) === clean('/search/' + q); } catch { return false; } };
   const headingSelector = 'h1,h2,h3,h4,[role="heading"]';
+  const unquote = s => clean(s).replace(/^["“](.*)["”]$/, '$1');
+  function namesQuery(el, query) {
+    const label = clean(el.textContent);
+    const match = label.match(/\bfor\s+(.+)$/);
+    if (match) return unquote(match[1]) === query;
+    return /\bfor$/.test(label) && unquote(el.nextElementSibling?.textContent) === query;
+  }
   function queryPage(query) {
     if (!searchPath(query)) return null;
     const root = main(document);
     if (!root) return null;
-    const headings = all(root, headingSelector).filter(shown);
+    const messages = headingSelector + ',p,[dir="auto"],[role="status"],[data-testid*="NoResults" i],[data-testid*="EmptyState" i]';
+    const headings = all(root, messages).filter(el =>
+      /^(?:search results for\b|no\b|we\b|could|did)/i.test(el.textContent.trim()) && shown(el) &&
+      !el.closest(exclude) && !el.closest(otherWidget) && !el.closest('a,button,article,[role="link"],[role="listitem"]'));
     const wanted = clean(query);
-    for (const h of headings) {
-      const label = clean(h.innerText).replace(/[“”]/g, '"');
-      if (label === 'search results for "' + wanted + '"' || label === 'search results for ' + wanted)
-        return {root, empty:false};
-      if (noResults.test(label)) {
-        const text = clean(h.parentElement?.innerText).replace(/[“”"]/g,'');
-        if (text.endsWith('for ' + wanted) || label.replace(/["“”]/g, '').endsWith('for ' + wanted) || clean(h.nextElementSibling?.textContent) === wanted)
-          return {root, empty:true};
-      }
-    }
+    const searchTitles = headings.filter(el => /^search results for\b/.test(clean(el.textContent)));
+    const confirmed = searchTitles.some(el => namesQuery(el, wanted));
+    if (searchTitles.length && !confirmed) return null;
+    // A full navigation to this exact query also identifies a result widget when
+    // the player omits the heading. A changed SPA address alone is insufficient.
+    const documentUrl = performance.getEntriesByType('navigation')[0]?.name;
+    const fresh = documentUrl && new URL(documentUrl).pathname === location.pathname;
+    const empty = headings.some(el => {
+      const label = clean(el.textContent);
+      if (!noResults.test(label)) return false;
+      if (/\bfor\b/.test(label)) return namesQuery(el, wanted);
+      return confirmed || fresh;
+    });
+    if (empty) return {root, empty: true};
+    const albumCards = () => new URL(location.href).searchParams.get('type') === 'album' &&
+      searchLinks(document).some(el => el.closest('[data-testid*="SearchResultsWidget"]'));
+    if (confirmed || (fresh && (pill(document) || all(root, albumWidget).some(shown) || albumCards()))) return {root, confirmed, empty: false};
     return null;
   }
 
-  async function waitFor(fn, ms, description, check) {
+  function onlyOtherTypes(root) {
+    // A missing Albums button by itself also occurs while Amazon is loading.
+    // Require the result filters and populated results for another type together.
+    const filters = '[data-testid*="SearchResultsTypeFilter_Pill_"],button[aria-label="Songs" i],button[aria-label="Artists" i]';
+    return all(root, filters).some(shown) && !all(root, albumWidget).some(shown) &&
+      all(root, nonAlbumTypes).some(section => shown(section) && all(section, 'a[href],[role="link"],[primary-href]').some(shown));
+  }
+
+  class SearchReadError extends Error {}
+  async function waitFor(fn, ms, description, check, ErrorType = Error) {
     const end = Date.now() + ms;
     do {
       check();
@@ -216,7 +247,7 @@ const albumPage = (() => {
       if (value) return value;
       await pause(150);
     } while (Date.now() < end);
-    throw Error(description);
+    throw new ErrorType(typeof description === 'function' ? description() : description);
   }
 
   function samePage(address) {
@@ -226,33 +257,51 @@ const albumPage = (() => {
     return u.pathname.replace(/\/$/, '') === path();
   }
 
-  function tilesFor(title) {
-    const controls = unlinkedAlbumControls(document).filter(el => hasTitle(displayTitles(el), title));
+  function tilesFor(title, widgetOnly) {
+    const controls = unlinkedAlbumControls(document).filter(el =>
+      (!widgetOnly || el.closest(albumWidget)) && hasTitle(displayTitles(el), title));
     return controls.filter(el => !controls.some(other => other !== el && el.contains(other)));
   }
 
   async function search(query, title, check) {
-    const page = await waitFor(() => queryPage(query), 17000, 'The search results heading did not load.', check);
-    if (page.empty) return {items: [], tiles: 0};
-    const button = await waitFor(() => pill(document) ||
-      (new URL(location.href).searchParams.get('type') === 'album' && searchLinks(document).length && true),
-      8000, 'The Albums filter did not load.', check);
-    if (button !== true && (albumFilterState(button) === false ||
-        (albumFilterState(button) === null && new URL(location.href).searchParams.get('type') !== 'album'))) button.click();
-    let signature, since;
+    let signature, since, clicked;
+    let issue = 'The player did not identify results for this query.';
     const ready = await waitFor(() => {
       const page = queryPage(query);
-      if (!page) return;
-      if (page.empty) return {empty: true};
-      const btn = pill(document), selected = btn && albumFilterState(btn);
-      const filtered = selected ?? (new URL(location.href).searchParams.get('type') === 'album');
-      if (!filtered || all(page.root, '[aria-busy="true"],[role="progressbar"]').some(shown)) return;
-      const els = [...searchLinks(document), ...unlinkedAlbumControls(document)];
-      const value = JSON.stringify(els.map(el => [linkUrl(el), el.getAttribute('aria-label'), el.innerText]));
+      if (!page) {
+        issue = 'The player did not identify results for this query.';
+        signature = null;
+        return;
+      }
+      if (all(page.root, '[aria-busy="true"],[role="progressbar"]').some(el => shown(el) && !el.closest(exclude))) {
+        issue = 'The search results were still loading.';
+        signature = null;
+        return;
+      }
+      const btn = pill(document);
+      const selected = btn ? albumFilterState(btn) : null;
+      const albumRoute = new URL(location.href).searchParams.get('type') === 'album';
+      if (!page.empty && btn && !(selected ?? albumRoute)) {
+        if (clicked !== btn) { clicked = btn; btn.click(); }
+        signature = null;
+        issue = 'The player did not switch to Albums.';
+        return;
+      }
+      const filtered = selected ?? (albumRoute && !all(page.root, otherWidget).some(shown));
+      const visibleCards = page.empty ? [] : [...searchLinks(document), ...unlinkedAlbumControls(document)];
+      const controls = visibleCards.filter(el => filtered || el.closest(albumWidget));
+      const otherTypesOnly = !page.empty && !btn && page.confirmed && !visibleCards.length && onlyOtherTypes(page.root);
+      if (!page.empty && !controls.length && !otherTypesOnly) {
+        issue = 'The player showed neither album results nor an empty-results message.';
+        signature = null;
+        return;
+      }
+      const value = otherTypesOnly ? 'other types' : JSON.stringify(controls.map(el => [linkUrl(el), el.getAttribute('aria-label'), el.innerText]));
       if (signature !== value) { signature = value; since = Date.now(); }
-      return els.length && Date.now() - since >= 600 && {first: els[0]};
-    }, 13000, 'The filtered album results did not finish loading.', check);
-    if (ready.empty) return {items: [], tiles: 0};
+      return Date.now() - since >= (otherTypesOnly ? 1500 : 600) &&
+        {empty: page.empty || otherTypesOnly, otherTypesOnly, first: controls[0], widgetOnly: !filtered};
+    }, 17000, () => issue, check, SearchReadError);
+    if (ready.empty) return {items: [], tiles: 0, otherTypesOnly: ready.otherTypesOnly};
 
     const items = new Map();
     let tiles = 0;
@@ -264,16 +313,16 @@ const albumPage = (() => {
     await pause(150);
     for (let i = 0; i < 9; i++) {
       check();
-      matchesOnPage(document, title, items);
+      matchesOnPage(document, title, items, ready.widgetOnly);
       // Capture a currently rendered href-less tile before it scrolls out of view.
-      tiles = tilesFor(title).length;
+      tiles = tilesFor(title, ready.widgetOnly).length;
       if (tiles || !scroller || i === 8) break;
       const previous = scroller.scrollTop;
       scroller.scrollTop += Math.max(300, Math.floor(scroller.clientHeight * .85));
       if (scroller.scrollTop <= previous + 1) break;
       await pause(350);
     }
-    return {items: [...items.values()], tiles};
+    return {items: [...items.values()], tiles, widgetOnly: ready.widgetOnly};
   }
 
   async function detail(item, title, check) {
@@ -290,5 +339,5 @@ const albumPage = (() => {
       soundtrack: /\boriginal\s+(?:(?:motion\s+picture|film|movie)\s+)?sound\s*track\b/i.test(data.actualTitle + ' ' + item.actualTitle), url: item.url};
   }
 
-  return {albumUrl, titleKey, searchUrl, samePage, search, detail, tilesFor, waitFor};
+  return {albumUrl, titleKey, searchUrl, samePage, search, detail, tilesFor, waitFor, SearchReadError};
 })();
