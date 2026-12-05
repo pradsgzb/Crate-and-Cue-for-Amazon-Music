@@ -1,0 +1,307 @@
+'use strict';
+
+function mountAlbumCollector(root) {
+  let job = null, owner = 'none', generation = 0, writes = Promise.resolve(), starting = false;
+  const stopped = Symbol('stopped');
+  const navKey = 'amazonMusic.albumCollector.navigation4';
+  const activeKey = 'amazonMusic.tools.albumRun';
+  let selectedId = null, historical = null, reviewing = false;
+
+  async function viewSaved() {
+    await ready;
+    if (job?.active && owner === 'here') return;
+    accept(await rpc('get'));
+    if (job) {
+      selectedId = job.id;
+      historical = null;
+    } else {
+      // Older collectors kept reports in the site's storage. Read them on request only.
+      const byUrl = new Map();
+      for (const version of [3, 2, 1]) {
+        try {
+          const old = JSON.parse(localStorage.getItem('amazonMusic.albumUrlCollector.v' + version) || '[]');
+          for (const r of old) {
+            if (r.status === 'matched' && r.url && albumPage.albumUrl(r.url) === r.url && !byUrl.has(r.url)) byUrl.set(r.url, r);
+          }
+        } catch { /* An absent or unreadable legacy report has no recoverable rows. */ }
+      }
+      const rows = [...byUrl.values()];
+      historical = rows.length ? {rows, position: rows.length, logs: []} : null;
+      if (!historical) panel.message('No saved album results for this marketplace.');
+    }
+    reviewing = true;
+    render();
+  }
+  function clearSelection() {
+    if (job?.active && owner === 'here') return;
+    selectedId = null;
+    historical = null;
+    reviewing = false;
+    render();
+  }
+  const panel = makeAlbumView(root, {start, resume, pause: () => pauseRun(), history: viewSaved}, clearSelection);
+  const output = document.createElement('script');
+  output.type = 'application/json';
+  output.id = 'am-album-collector-report';
+  document.documentElement.append(output);
+
+  function render() {
+    const display = job && selectedId === job.id ? job : historical;
+    panel.render(job, owner, display, reviewing);
+    const text = JSON.stringify(display?.rows || []);
+    if (output.textContent !== text) output.textContent = text;
+  }
+  class CheckpointError extends Error {}
+  async function rpc(op, args = {}) {
+    try {
+      const result = await chrome.runtime.sendMessage({channel: 'collector', op, ...args});
+      if (!result || result.error) throw Error(result?.error || 'Extension disconnected. Refresh this tab and reopen the collector.');
+      return result.value;
+    } catch (e) {
+      throw new CheckpointError(e.message);
+    }
+  }
+  function accept(state) { job = state.job; owner = state.owner; render(); }
+  function selectRun(state) {
+    historical = null;
+    reviewing = false;
+    selectedId = state.job.id;
+    sessionStorage.setItem(activeKey, selectedId);
+    accept(state);
+  }
+  const revision = () => ({id: job?.id ?? null, revision: job?.revision ?? 0});
+  render();
+  const ready = rpc('get').then(accept);
+  function log(j, message) {
+    j.logs.push(new Date().toLocaleTimeString() + '  ' + message);
+    console.info('[Album collector] ' + message);
+    render();
+  }
+  function save(j, check = () => {}) {
+    const op = writes.then(async () => {
+      check();
+      const ending = !j.active;
+      const result = await rpc('save', {id: j.id, revision: j.revision, job: j});
+      j.revision = result.revision;
+      if (ending && job === j) { owner = 'none'; sessionStorage.removeItem(activeKey); }
+      render();
+    });
+    writes = op.catch(() => {});
+    return op;
+  }
+
+  async function start(text) {
+    await ready;
+    if (starting) return;
+    const parsed = parseAlbumList(text);
+    if (parsed.errors.length) throw Error(parsed.errors.join('\n'));
+    if (!parsed.rows.length) throw Error('Paste at least one album name and year.');
+    starting = true;
+    try {
+      accept(await rpc('get'));
+      if (owner === 'other' || (owner === 'here' && job?.active)) throw Error('There is already a run in progress.');
+      if (job && !confirm('Replace the current list and its saved log? Copy any matched URLs you want to keep first.')) return;
+      selectRun(await rpc('start', {...revision(), rows: parsed.rows}));
+      if (parsed.duplicates) log(job, 'Skipped ' + parsed.duplicates + ' duplicate title/year entries.');
+      sessionStorage.removeItem(navKey);
+      launch();
+    } finally { starting = false; }
+  }
+
+  async function resume() {
+    await ready;
+    if (starting) return;
+    starting = true;
+    try {
+      await writes;
+      accept(await rpc('get'));
+      selectRun(await rpc('resume', revision()));
+      sessionStorage.removeItem(navKey);
+      launch();
+    } finally { starting = false; }
+  }
+
+  async function pauseRun(reason) {
+    await ready;
+    if (!job?.active || owner !== 'here') return;
+    generation++;
+    job.active = false;
+    sessionStorage.removeItem(navKey);
+    log(job, typeof reason === 'string' && reason.startsWith('Navigation ') ? reason : 'Paused. Resume will continue the current album.');
+    await save(job);
+  }
+
+  function launch() {
+    const seq = ++generation, current = job;
+    const check = () => { if (generation !== seq || current !== job || !current.active) throw stopped; };
+    run(current, check).catch(async e => {
+      if (e === stopped || generation !== seq) return;
+      panel.message('Collection stopped: ' + e.message);
+      // If persistence failed, leave the last committed record available for Resume.
+      try { await pauseRun(); } catch { /* The last committed checkpoint is authoritative. */ }
+    });
+  }
+
+  async function navigate(j, address, check, force = false) {
+    check();
+    if (!force && albumPage.samePage(address)) return;
+    sessionStorage.setItem(navKey, JSON.stringify({id: j.id, address}));
+    location.replace(address);
+    // A full navigation reinjects this extension. A blocked navigation times out here.
+    await new Promise(resolve => setTimeout(resolve, 12000));
+    check();
+    throw Error('The browser did not load ' + address);
+  }
+
+  async function lookup(j, row, check) {
+    const cache = j.cache;
+    const prefix = '[' + (j.position + 1) + '/' + j.rows.length + '] ' + row.title + ' (' + row.year + ')';
+    const record = message => log(j, prefix + ' — ' + message);
+    const queries = [row.title + ' Original Motion Picture Soundtrack ' + row.year, row.title + ' ' + row.year, row.title];
+    const candidates = new Map();
+    const attempted = [];
+
+    async function readOnce(key, url, read) {
+      if (Object.hasOwn(cache, key)) return cache[key];
+      await navigate(j, url, check);
+      let value;
+      try { value = await read(); }
+      catch (e) {
+        check();
+        if (cache['retry ' + key]) throw e;
+        cache['retry ' + key] = true;
+        record(e.message + ' Retrying the same page once.');
+        await save(j, check);
+        await navigate(j, url, check, true);
+        throw e;
+      }
+      check();
+      cache[key] = value;
+      await save(j, check);
+      return value;
+    }
+
+    async function resolveTile(batch, query, key) {
+      if (batch.tiles !== 1) return;
+      let address = cache.openingTile === key && albumPage.albumUrl(location.href);
+      if (!address) {
+        await navigate(j, albumPage.searchUrl(query), check);
+        let tile = albumPage.tilesFor(row.title)[0];
+        if (!tile) {
+          await albumPage.search(query, row.title, check);
+          tile = albumPage.tilesFor(row.title)[0];
+        }
+        if (!tile || tile.closest('[target="_blank" i]')) throw Error('The matching tile did not expose a same-tab album link.');
+        cache.openingTile = key;
+        await save(j, check);
+        check();
+        sessionStorage.removeItem(navKey);
+        tile.click();
+        address = await albumPage.waitFor(() => albumPage.albumUrl(location.href), 5000, 'The album tile did not open.', check);
+      }
+      if (!batch.items.some(item => item.url === address)) batch.items.push({url: address, actualTitle: row.title, years: [], explicitSingle: false});
+      batch.tiles = 0;
+      delete cache.openingTile;
+      await save(j, check);
+    }
+
+    for (const [index, query] of queries.entries()) {
+      check();
+      attempted.push(query);
+      const key = 'search ' + query;
+      if (!cache['announced ' + key]) {
+        cache['announced ' + key] = true;
+        record('Search ' + (index + 1) + '/3: ' + query);
+        await save(j, check);
+      }
+      const batch = await readOnce(key, albumPage.searchUrl(query), () => albumPage.search(query, row.title, check));
+      await resolveTile(batch, query, key);
+      for (const item of batch.items) {
+        const key = 'album ' + item.url;
+        if (!cache['announced ' + key]) {
+          cache['announced ' + key] = true;
+          record('Checking edition ' + item.url);
+          await save(j, check);
+        }
+        const edition = await readOnce(key, item.url, () => albumPage.detail(item, row.title, check));
+        candidates.set(item.url, edition);
+        if (!cache['logged ' + key]) {
+          cache['logged ' + key] = true;
+          record('Edition "' + edition.actualTitle + '" · year ' + (edition.years.join('/') || 'unavailable') +
+            (edition.explicitSingle ? ' · single' : '') + ' · ' + item.url);
+          await save(j, check);
+        }
+      }
+      const list = [...candidates.values()];
+      const verified = list.filter(c => c.exact && !c.explicitSingle && c.years.length === 1 && c.years[0] === row.year);
+      const soundtracks = verified.filter(c => c.soundtrack);
+      const best = soundtracks.length ? soundtracks : verified;
+      if (batch.tiles > 1 || best.length > 1) return {status: 'review', detail: 'Multiple possible album editions. Check the candidates in the log.', candidates: list, queries: attempted};
+      if (best.length === 1) return {status: 'matched', url: best[0].url, candidates: list, queries: attempted};
+      if (!cache['miss ' + key]) {
+        cache['miss ' + key] = true;
+        record('No verified title/year match in these results.');
+        await save(j, check);
+      }
+    }
+    const list = [...candidates.values()];
+    const unresolved = list.some(c => c.exact && !c.explicitSingle && c.years.length !== 1);
+    return {status: unresolved ? 'review' : 'no match', candidates: list, queries: attempted,
+      detail: unresolved ? 'Release year could not be verified.' : 'No matching album in the three searches.'};
+  }
+
+  async function run(j, check) {
+    while (j.position < j.rows.length) {
+      check();
+      const row = j.rows[j.position];
+      let result;
+      try { result = await lookup(j, row, check); }
+      catch (e) {
+        check();
+        if (e instanceof CheckpointError) throw e;
+        result = {status: 'error', detail: e.message};
+      }
+      check();
+      Object.assign(row, result);
+      j.position++;
+      j.cache = {};
+      sessionStorage.removeItem(navKey);
+      log(j, '[' + j.position + '/' + j.rows.length + '] ' + row.title + ' (' + row.year + ') — ' + row.status + ' ' + (row.url || row.detail));
+      await save(j, check);
+    }
+    check();
+    j.active = false;
+    log(j, 'Finished. ' + j.rows.filter(r => r.status === 'matched').length + ' matched albums.');
+    await save(j);
+    const urls = [...new Set(j.rows.filter(r => r.status === 'matched').map(r => r.url))];
+    if (urls.length) console.log(urls.join('\n'));
+  }
+
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (owner === 'here' || starting) return;
+    if ((area === 'local' && changes['collector.4.' + location.origin]) || (area === 'session' && changes['owner.' + location.origin]))
+      rpc('get').then(accept).catch(e => panel.message(e.message));
+  });
+  ready.then(async () => {
+    if (!job?.active || owner !== 'here') return;
+    if (sessionStorage.getItem(activeKey) !== job.id) {
+      await pauseRun('Navigation requires an explicit Resume after the extension update.');
+      return;
+    }
+    selectedId = job.id;
+    render();
+    const expected = JSON.parse(sessionStorage.getItem(navKey) || 'null');
+    if (expected?.id === job.id && !albumPage.samePage(expected.address)) {
+      await pauseRun('Navigation was interrupted. Resume to retry this album in this tab.');
+      return;
+    }
+    launch();
+  }).catch(e => panel.message(e.message));
+  return {onOpen() {
+    ready.then(async () => {
+      if (job?.active && owner === 'here') return;
+      clearSelection();
+      accept(await rpc('get'));
+    }).catch(e => panel.message(e.message));
+  }};
+}

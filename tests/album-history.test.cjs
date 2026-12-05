@@ -1,0 +1,73 @@
+// Run with node --test tests/album-history.test.cjs from the extension folder.
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const {readFileSync} = require('node:fs');
+const {join} = require('node:path');
+const {runInNewContext} = require('node:vm');
+
+const controller = readFileSync(join(__dirname, '..', 'collector.js'), 'utf8');
+const url = 'https://music.amazon.in/albums/B000000001';
+const rows = [{title: 'Example', year: 2001, status: 'matched', url}];
+const saved = {id: 'saved', revision: 8, active: false, rows, position: 1, logs: ['Finished']};
+const tick = () => new Promise(resolve => setImmediate(resolve));
+
+function load({job = null, oldRows = []} = {}) {
+  const state = {display: null, reviewing: false, messages: [], requests: []};
+  const output = {};
+  const env = {
+    document: {createElement: () => output, documentElement: {append() {}}},
+    localStorage: {getItem: key => key.endsWith('.v3') ? JSON.stringify(oldRows) : null},
+    chrome: {
+      storage: {onChanged: {addListener() {}}},
+      runtime: {sendMessage: async ({op}) => {
+        state.requests.push(op);
+        assert.equal(op, 'get');
+        return {value: {job, owner: 'none'}};
+      }}
+    },
+    albumPage: {albumUrl: s => s},
+    makeAlbumView(_root, actions, draftChanged) {
+      Object.assign(state, {actions, draftChanged});
+      return {
+        render(_saved, _owner, display, reviewing) { Object.assign(state, {display, reviewing}); },
+        message(text) { state.messages.push(text); }
+      };
+    }
+  };
+  state.panel = runInNewContext(controller + '\nmountAlbumCollector({});', env);
+  state.output = () => JSON.parse(output.textContent);
+  return state;
+}
+
+test('a saved job is displayed only after an explicit request', async () => {
+  const ui = load({job: saved});
+  ui.panel.onOpen(); await tick();
+  assert.equal(ui.display, null);
+  assert.deepEqual(ui.output(), []);
+  await ui.actions.history();
+  assert.deepEqual(ui.output(), rows);
+  assert.equal(ui.reviewing, true);
+  ui.draftChanged();
+  assert.deepEqual(ui.output(), []);
+  await ui.actions.history();
+  ui.panel.onOpen(); await tick();
+  assert.deepEqual(ui.output(), []);
+  assert.ok(ui.requests.every(op => op === 'get'));
+});
+
+test('legacy matches are recoverable without seeding new runs', async () => {
+  const ui = load({oldRows: rows});
+  await tick();
+  assert.deepEqual(ui.output(), []);
+  await ui.actions.history();
+  assert.deepEqual(ui.output(), rows);
+  ui.draftChanged();
+  assert.deepEqual(ui.output(), []);
+});
+
+test('explicit history with no saved data leaves the output empty', async () => {
+  const ui = load();
+  await ui.actions.history();
+  assert.deepEqual(ui.output(), []);
+  assert.match(ui.messages.at(-1), /No saved album results/);
+});
