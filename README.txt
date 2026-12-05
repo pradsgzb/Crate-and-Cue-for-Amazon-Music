@@ -8,10 +8,10 @@ Open the extension on music.amazon.in or music.amazon.com. Choose Album URLs to 
 Install or update in Chrome
 1. For a first install, extract the full ZIP into a folder. Open chrome://extensions, enable Developer mode, choose Load unpacked, and select the folder containing manifest.json.
 2. To update an unpacked installation, extract the full package or changed-files patch into the existing extension folder. Preserve the subfolders. Click Reload on the extension card, then refresh each open Amazon Music tab.
-3. Click Crate & Cue for Amazon Music in the Extensions menu or pin its toolbar icon. Drag the panel's left edge to resize. You can also focus the edge and use the Left and Right arrow keys. Use × to hide the panel and the toolbar icon to reopen it.
+3. Click Crate & Cue for Amazon Music in the Extensions menu or pin its toolbar icon. Drag the panel's left edge to resize. You can also focus the edge and use the Left and Right arrow keys. The input, results and logs share the available height. Widen the dock for a two-column view. Use × to hide the panel and the toolbar icon to reopen it.
 
 Album URLs
-A fresh panel has an empty Matched album URLs field. Editing the input for your next list also clears the displayed results. Paste your albums and click Start new list. The extension searches one album at a time in the current tab. For each title it tries these queries, stopping at a verified match.
+A fresh panel has an empty Matched album URLs field. Editing the input for your next list also clears the displayed results. Paste your albums and click Start new list. Choose Formats beside the input for a quick format guide. The extension searches one album at a time in the current tab. For each title it tries these queries, stopping at a verified match.
 
 1. Album name Original Motion Picture Soundtrack year
 2. Album name year

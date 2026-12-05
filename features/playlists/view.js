@@ -2,17 +2,23 @@
 
 function mountPlaylistCreator(root) {
   root.innerHTML = `
-    <label for="playlist-json">Playlist JSON</label>
-    <p class="hint">Use albumName for the destination name and songs for the list of songName and artistName pairs.</p>
-    <textarea id="playlist-json" rows="7" spellcheck="false" placeholder='{"albumName":"My playlist","songs":[{"songName":"Title","artistName":"Artist"}]}'></textarea>
-    <p class="hint">Import creates a public playlist or makes the named existing playlist public. Keep the player and the verification tab open until it finishes.</p>
-    <div class="row"><button class="primary" id="import">Import as public playlist</button></div>
-    <div id="import-status" class="status" role="status">Ready</div>
-    <a id="destination" target="_blank" rel="noopener" hidden>Open playlist</a>
-    <div id="import-message" class="message" role="status"></div>
-    <div class="labelrow"><label for="import-log">Import log</label><button id="copy-import" disabled>Copy log</button></div>
-    <textarea id="import-log" rows="12" readonly spellcheck="false"></textarea>
-    <button id="last-import">View last import log</button>`;
+    <div class="field-card playlist-input">
+      <div class="field-heading"><label for="playlist-json">Playlist JSON</label></div>
+      <p class="hint" id="playlist-format">Use albumName for the playlist and songs for the songName and artistName pairs.</p>
+      <textarea id="playlist-json" aria-describedby="playlist-format" spellcheck="false" placeholder='{"albumName": "My playlist",&#10; "songs": [&#10;   {"songName": "Title", "artistName": "Artist"}&#10; ]}'></textarea>
+      <p class="hint" id="public-note">Import creates a public playlist or makes the named playlist public. Keep the player and verification tabs open.</p>
+      <div class="actions">
+        <button class="primary" id="import" aria-describedby="public-note">Import as public playlist</button>
+        <a id="destination" target="_blank" rel="noopener" hidden>Open playlist</a>
+      </div>
+      <div class="status-line"><div id="import-status" class="status" role="status">Ready</div></div>
+      <div id="import-message" class="message" role="status"></div>
+    </div>
+    <div class="field-card playlist-log">
+      <div class="field-heading"><label for="import-log">Import log</label><button class="utility" id="copy-import" disabled>Copy log</button></div>
+      <textarea id="import-log" readonly spellcheck="false" placeholder="Song matches and verification details appear here."></textarea>
+      <button id="last-import">View last import log</button>
+    </div>`;
   const el = id => root.querySelector('#' + id);
   const field = el('playlist-json'), logArea = el('import-log'), start = el('import');
   const message = value => { el('import-message').textContent = value; };
@@ -74,6 +80,7 @@ function mountPlaylistCreator(root) {
     token = crypto.randomUUID();
     verifier.name = 'amazonMusicVerifier-' + token;
     abort = new AbortController();
+    el('import-status').parentElement.dataset.active = 'true';
     start.disabled = true; field.readOnly = true; el('last-import').disabled = true;
     let claimed = false;
     try {
@@ -99,6 +106,7 @@ function mountPlaylistCreator(root) {
       // An unused blank tab can be closed. Leave a navigated playlist available to inspect.
       try { if (!verifier.closed && verifier.location.href === 'about:blank') verifier.close(); } catch { /* Sign-in can change origin. */ }
       token = null; abort = null;
+      el('import-status').parentElement.dataset.active = 'false';
       start.disabled = false; field.readOnly = false; el('last-import').disabled = false;
     }
   };

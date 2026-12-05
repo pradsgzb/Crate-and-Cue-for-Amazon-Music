@@ -20,37 +20,176 @@ function createMusicPanel(features) {
   host.style.cssText = 'all:initial;position:fixed;top:8px;right:8px;bottom:8px;max-width:calc(100vw - 16px);z-index:2147483647;color-scheme:dark';
   shadow.innerHTML = `
     <style>
-      *{box-sizing:border-box}
-      :host{font:14px/1.45 system-ui,sans-serif;color:#f7faff}
-      section{height:100%;position:relative;display:flex;flex-direction:column;background:#111e2b;color:#f7faff;border:1px solid #485d70;border-radius:14px;box-shadow:0 8px 32px #0007;overflow:hidden;font:14px/1.45 system-ui,sans-serif}
-      header{padding:14px 16px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #34485b}
-      h1{font-size:18px;line-height:1.25;margin:0} small{color:#acc6d9}
-      main{overflow:auto;padding:14px 16px;display:flex;flex-direction:column;gap:9px}
-      label{font-weight:650} .hint{color:#bacbd8;font-size:12px;margin:0}
-      textarea{resize:vertical;min-height:65px;width:100%;border:1px solid #486075;border-radius:7px;padding:8px 10px;background:#0a141e;color:#f5f8fb;font:13px/1.45 ui-monospace,monospace}
-      #logs{min-height:105px} #urls{min-height:62px}
-      textarea::placeholder{color:#92a5b3}
-      button{border:1px solid #50697d;border-radius:7px;font:600 13px system-ui;background:#1b3042;color:#f4f9ff;padding:7px 12px;cursor:pointer}
-      button:disabled{opacity:.48;cursor:default} button:hover:enabled{background:#294459}
-      button:focus-visible,textarea:focus-visible,#rail:focus-visible{outline:2px solid #8cdcf0;outline-offset:1px}
-      .primary{background:#9cdef0;color:#10212a;border-color:#9cdef0}
-      #hide{padding:4px 9px} .row{display:flex;flex-wrap:wrap;gap:7px;align-items:center}
-      .labelrow{margin-top:6px;display:flex;align-items:center;justify-content:space-between;gap:8px}
-      .labelrow button{padding:4px 8px}
-      .status{color:#bfe6ee} .message:empty{display:none} .message{color:#ffe0a1;white-space:pre-wrap}
-      #rail{position:absolute;left:0;top:0;bottom:0;width:9px;cursor:ew-resize;touch-action:none;z-index:1;border-radius:10px}
-      #rail:hover,#rail:focus-visible{background:#94dcef44}
-    
-      a{color:#9cdef0}
-      [hidden]{display:none!important}
-      nav{display:flex;gap:5px;padding:7px 12px;border-bottom:1px solid #34485b}
-      [role=tab]{flex:1;background:transparent;border-color:transparent}
-      [role=tab][aria-selected=true]{background:#253d50;color:#bdeefa;border-color:#537184}
-      [role=tabpanel]{display:flex;flex-direction:column;gap:9px}
+      * { box-sizing: border-box; }
+      [hidden] { display: none !important; }
+      .shell {
+        --surface: #171f29;
+        --field: #101720;
+        --stroke: #334151;
+        --muted: #b2bfce;
+        --text: #edf3f8;
+        --accent: #87e1d6;
+        --space: clamp(9px, 1.15vh, 15px);
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+        overflow: hidden;
+        container-type: inline-size;
+        border: 1px solid #40505f;
+        border-radius: 16px;
+        background: #10161e;
+        box-shadow: 0 12px 42px #0006;
+        color: var(--text);
+        font: 14px/1.4 Inter, system-ui, sans-serif;
+        text-align: left;
+        color-scheme: dark;
+      }
+      .brandbar, .brand, .field-heading, .actions, .status-line {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .brandbar { flex: none; justify-content: space-between; padding: 14px 15px 10px; }
+      .brand { gap: 10px; min-width: 0; }
+      .record {
+        flex: none;
+        width: 32px;
+        height: 32px;
+        border: 1px solid #44726e;
+        border-radius: 10px;
+        background: radial-gradient(circle, #16272b 0 2px, var(--accent) 2.5px 5px,
+          #203b41 5.5px 8px, #679a9b 8.5px 9px, #213b41 9.5px 11px,
+          #699899 11.5px 12px, #1d343a 12.5px);
+      }
+      h1 { margin: 0; color: var(--text); font-size: 16px; font-weight: 690; line-height: 1.2; letter-spacing: -.025em; }
+      #market { color: var(--muted); font-size: 11.5px; }
+      button, summary, a { font-family: inherit; }
+      button {
+        min-height: 32px;
+        padding: 5px 10px;
+        border: 1px solid var(--stroke);
+        border-radius: 8px;
+        background: #24313e;
+        color: var(--text);
+        font-size: 12.5px;
+        font-weight: 600;
+        line-height: 1.3;
+        cursor: pointer;
+      }
+      button:hover:enabled { background: #304253; }
+      button:disabled { background: transparent; color: #8c9ba9; border-color: #33404c; cursor: default; }
+      button:focus-visible, a:focus-visible, textarea:focus-visible, summary:focus-visible, #rail:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      button.primary { background: var(--accent); border-color: transparent; color: #0e292b; }
+      button.primary:hover:enabled { background: #b0f2e9; }
+      #hide { flex: none; width: 32px; min-height: 32px; padding: 0; font-size: 20px; font-weight: 400; background: transparent; color: var(--muted); }
+      nav {
+        flex: none;
+        display: flex;
+        gap: 3px;
+        margin: 0 12px 4px;
+        padding: 3px;
+        background: #0b1118;
+        border: 1px solid #293644;
+        border-radius: 10px;
+      }
+      [role=tab] { flex: 1; border-color: transparent; min-height: 30px; background: transparent; color: var(--muted); }
+      [role=tab][aria-selected=true] { background: #25383c; border-color: #40625f; color: #b4f5ea; }
+      main {
+        flex: 1 1 0;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        overflow: auto;
+        overscroll-behavior: contain;
+        padding: var(--space) 12px 12px;
+      }
+      [role=tabpanel] {
+        flex: 1 0 auto;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: var(--space);
+      }
+      /* Share surplus height after labels, feedback and controls have taken their space. */
+      .field-card {
+        flex: var(--share, 1) 0 auto;
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        padding: 11px;
+        gap: 8px;
+        border: 1px solid #2b3846;
+        border-radius: 12px;
+        background: var(--surface);
+      }
+      .album-input { --share: 3; }
+      .album-results { --share: 2; }
+      .album-log { --share: 4; }
+      .playlist-input { --share: 4; }
+      .playlist-log { --share: 5; }
+      .field-heading { flex: none; flex-wrap: wrap; justify-content: space-between; gap: 3px 8px; }
+      label { font-size: 13.5px; font-weight: 650; letter-spacing: -.01em; }
+      .utility { min-height: 26px; padding: 3px 7px; font-size: 11.5px; color: #c5e5e3; background: transparent; }
+      textarea {
+        flex: 1 0 0;
+        display: block;
+        width: 100%;
+        min-width: 0;
+        height: 0;
+        min-height: 60px;
+        margin: 0;
+        padding: 9px 10px;
+        resize: none;
+        overflow: auto;
+        scrollbar-width: thin;
+        scrollbar-color: #465969 var(--field);
+        border: 1px solid var(--stroke);
+        border-radius: 8px;
+        background: var(--field);
+        color: var(--text);
+        font: 12.5px/1.55 "IBM Plex Mono", ui-monospace, Consolas, monospace;
+      }
+      textarea::placeholder { color: #96a6b7; opacity: 1; }
+      #urls { color: #b9ebe3; }
+      #logs, #import-log { min-height: 76px; color: #d1dce7; font-size: 12px; }
+      .hint, .message, .status { margin: 0; font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+      .hint, .status { color: var(--muted); }
+      .help { padding: 7px 9px; border-left: 2px solid #59837f; background: #14252a; }
+      .actions { flex-wrap: wrap; }
+      .status-line { min-width: 0; gap: 7px; }
+      .status-line::before { content: ''; flex: none; width: 6px; height: 6px; background: #8797a6; border-radius: 50%; }
+      .status-line[data-active=true]::before { background: var(--accent); }
+      .message { max-height: 6em; overflow: auto; white-space: pre-wrap; color: #f3ce94; }
+      .message:empty { display: none; }
+      progress { display: block; appearance: none; width: 100%; height: 4px; border: 0; border-radius: 4px; overflow: hidden; background: #253441; }
+      progress::-webkit-progress-bar { background: #253441; }
+      progress::-webkit-progress-value { background: var(--accent); }
+      #destination { color: var(--accent); font-size: 12.5px; }
+      #last-import { align-self: flex-start; }
+      #rail { position: absolute; z-index: 1; inset: 0 auto 0 0; width: 7px; cursor: ew-resize; touch-action: none; }
+      #rail:hover, #rail:focus-visible { background: #87e1d644; }
+      @container (min-width: 680px) {
+        [role=tabpanel] { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr); align-content: stretch; }
+        #albums-view { grid-template-rows: minmax(min-content, 2fr) minmax(min-content, 3fr); }
+        .album-input { grid-row: 1 / span 2; }
+        .album-results, .album-log { grid-column: 2; }
+      }
+      @media (max-height: 700px) {
+        .brandbar { padding-block: 9px 7px; }
+        main { padding-block: 7px; }
+        .field-card { padding: 8px; gap: 6px; }
+        [role=tabpanel] { gap: 7px; }
+        textarea { min-height: 48px; }
+        #logs, #import-log { min-height: 62px; }
+      }
     </style>
-    <section role="region" aria-labelledby="extension-name">
+    <section class="shell" role="region" aria-labelledby="extension-name">
       <div id="rail" role="separator" aria-label="Resize tools panel" aria-orientation="vertical" tabindex="0" title="Drag to resize, or use the arrow keys"></div>
-      <header><div><h1 id="extension-name"></h1><small id="market"></small></div><button id="hide" title="Hide panel" aria-label="Hide panel">×</button></header>
+      <header class="brandbar"><div class="brand"><span class="record" aria-hidden="true"></span><div><h1 id="extension-name"></h1><small id="market"></small></div></div><button id="hide" title="Hide panel" aria-label="Hide panel">×</button></header>
       <nav role="tablist" aria-label="Features"></nav><main></main>
     </section>`;
   const el = id => shadow.getElementById(id);
@@ -72,6 +211,7 @@ function createMusicPanel(features) {
   });
   function select(id) {
     const current = views.find(view => view.id === id) || views[0];
+    const changed = current.tab.getAttribute('aria-selected') !== 'true';
     sessionStorage.setItem(pref + 'feature', current.id);
     for (const view of views) {
       const selected = view === current;
@@ -79,6 +219,7 @@ function createMusicPanel(features) {
       view.tab.tabIndex = selected ? 0 : -1;
       view.tab.setAttribute('aria-selected', String(selected));
     }
+    if (changed) shadow.querySelector('main').scrollTop = 0;
   }
   for (const [i, view] of views.entries()) {
     view.tab.onclick = () => select(view.id);

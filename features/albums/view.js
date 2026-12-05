@@ -1,17 +1,39 @@
 'use strict';
 
 function makeAlbumView(root, actions, onDraftChange) {
-  root.innerHTML = `<label for="albums">Album names and years</label>
-        <p class="hint">Paste a JSON array with “Album Name” and “Year”, or separate each title and year with a comma, pipe, semicolon, or tab. Lists of Title (Year) entries also work, including Markdown headings and bold text.</p>
-        <textarea id="albums" rows="4" spellcheck="false" placeholder="Album name, YYYY"></textarea>
-        <div class="row"><button class="primary" id="start">Start new list</button><button id="resume">Resume</button><button id="pause">Pause</button><button id="history">View saved results</button></div>
-        <div id="status" class="status" role="status"></div><div id="message" class="message" role="status"></div>
-        <div class="labelrow"><label for="urls">Matched album URLs</label><button id="copy">Copy URLs</button></div>
-        <textarea id="urls" rows="3" readonly spellcheck="false" wrap="off"></textarea>
-        <div class="labelrow"><label for="logs">Detailed log</label><button id="copyLog">Copy log</button></div>
-        <textarea id="logs" rows="10" readonly spellcheck="false"></textarea>`;
+  root.innerHTML = `
+    <div class="field-card album-input">
+      <div class="field-heading">
+        <label for="albums">Album names and years</label>
+        <button type="button" class="utility" id="formats" aria-expanded="false" aria-controls="format-help">Formats</button>
+      </div>
+      <p id="format-help" class="hint help" hidden>Paste one title and year per line, separated by a comma, pipe, semicolon, or tab. Title (Year) lists, Markdown groups, and JSON arrays with “Album Name” and “Year” also work.</p>
+      <textarea id="albums" spellcheck="false" placeholder="Devdas, 1955&#10;Devdas, 2002"></textarea>
+      <div class="actions">
+        <button class="primary" id="start">Start new list</button>
+        <button class="primary" id="resume">Resume</button>
+        <button id="pause">Pause</button>
+        <button id="history">View saved results</button>
+      </div>
+      <div class="status-line"><div id="status" class="status" role="status"></div></div>
+      <progress id="album-progress" aria-label="Album collection progress" hidden></progress>
+      <div id="message" class="message" role="status"></div>
+    </div>
+    <div class="field-card album-results">
+      <div class="field-heading"><label for="urls">Matched album URLs</label><button class="utility" id="copy">Copy URLs</button></div>
+      <textarea id="urls" readonly spellcheck="false" placeholder="Matched links appear here."></textarea>
+    </div>
+    <div class="field-card album-log">
+      <div class="field-heading"><label for="logs">Detailed log</label><button class="utility" id="copyLog">Copy log</button></div>
+      <textarea id="logs" readonly spellcheck="false" placeholder="Searches and match decisions appear here."></textarea>
+    </div>`;
   const el = id => root.querySelector('#' + id);
   const message = value => { el('message').textContent = value; };
+  el('formats').onclick = () => {
+    const help = el('format-help');
+    help.hidden = !help.hidden;
+    el('formats').setAttribute('aria-expanded', String(!help.hidden));
+  };
   const draft = 'amazonMusic.albumCollector.panel4.draft';
   el('albums').value = localStorage.getItem(draft) || '';
   el('albums').oninput = () => { localStorage.setItem(draft, el('albums').value); message(''); onDraftChange(); };
@@ -28,16 +50,26 @@ function makeAlbumView(root, actions, onDraftChange) {
     const urls = [...new Set(rows.filter(row => row.status === 'matched').map(row => row.url))];
     const running = saved?.active && owner === 'here';
     const busy = running || owner === 'other';
-    el('start').disabled = Boolean(busy);
+    const canResume = saved && !busy && saved.position < saved.rows.length;
+    el('start').hidden = Boolean(busy);
+    el('start').classList.toggle('primary', !canResume);
     el('albums').readOnly = Boolean(busy);
-    el('pause').disabled = !running;
-    el('resume').disabled = !saved || busy || saved.position >= saved.rows.length;
-    el('history').disabled = Boolean(running);
+    el('pause').hidden = !running;
+    el('resume').hidden = !canResume;
+    el('history').hidden = Boolean(running);
     el('copy').disabled = !urls.length;
     el('copyLog').disabled = !display?.logs?.length;
     const mode = reviewing ? 'Saved results' : running ? 'Running' : display?.position === rows.length ? 'Finished' : 'Paused';
-    el('status').textContent = display ? mode + ' · ' + display.position + '/' + rows.length + ' processed · ' + urls.length + ' URLs'
+    const status = display ? mode + ' · ' + display.position + '/' + rows.length + ' processed · ' + urls.length + ' URLs'
       : owner === 'other' ? 'Running in another tab' : 'Ready';
+    if (el('status').textContent !== status) el('status').textContent = status;
+    el('status').parentElement.dataset.active = String(Boolean(running));
+    const progress = el('album-progress');
+    progress.hidden = !display || !rows.length;
+    if (!progress.hidden) {
+      progress.max = rows.length;
+      progress.value = display.position;
+    }
     const text = urls.join('\n');
     if (el('urls').value !== text) el('urls').value = text;
     const logs = el('logs'), lines = (display?.logs || []).join('\n');
