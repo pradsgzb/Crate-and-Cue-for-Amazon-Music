@@ -149,3 +149,17 @@ test('new lists can reuse completed outcomes across replacements, scoped to titl
   const us = await env.send({channel: 'collector', op: 'start', id: null, revision: 0, rows, skipProcessed: true}, 'second', 'com');
   assert.ok(us.value.job.rows.every(r => r.status === 'pending'));
 });
+
+test('clearing the visible log preserves later checkpoints, matches, retries and ownership', async () => {
+  const env = load(), rpc = (op, args) => env.send({channel:'collector',op,...args});
+  const {value:{job}} = await rpc('start',{id:null,revision:0,rows:[{title:'Don',year:1978}]});
+  const old = job.logs.length;
+  const cut = await rpc('clearLog',{id:job.id,through:old});
+  assert.equal(cut.value.through,old);
+  job.logs.push('New event'); job.rows[0].status='matched'; job.rows[0].url='https://music.amazon.in/albums/B000000001';
+  assert.ok((await rpc('save',{id:job.id,revision:job.revision,job})).value);
+  const {value} = await rpc('get',{});
+  assert.equal(value.owner,'here');assert.equal(value.job.rows[0].url,job.rows[0].url);
+  assert.deepEqual(Array.from(value.job.logs),['New event']);
+  assert.equal(value.job.logOffset,old);
+});

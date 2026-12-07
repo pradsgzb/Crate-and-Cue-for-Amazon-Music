@@ -131,6 +131,12 @@ function createMusicPanel(features) {
       .album-failed { --share: 1.5; }
       .album-log { --share: 4; }
       .playlist-input { --share: 4; }
+      .playlist-options { display: flex; align-items: center; gap: 5px 8px; flex-wrap: wrap; }
+      .playlist-options .check-option, #name-field { width: 100%; }
+      #playlist-name { display: block; width: 100%; margin-top: 4px; padding: 6px 8px; background: var(--field); color: var(--text); border: 1px solid var(--stroke); border-radius: 6px; font: inherit; }
+      #playlist-preview { font-size: 12px; color: var(--muted); }
+      #playlist-preview summary { cursor: pointer; color: var(--accent); overflow-wrap: anywhere; }
+      #playlist-preview ol { margin: 6px 0 0; padding-left: 2.5em; max-height: 9em; overflow: auto; overflow-wrap: anywhere; }
       .playlist-log { --share: 5; }
       .field-heading { flex: none; flex-wrap: wrap; justify-content: space-between; gap: 3px 8px; }
       label { font-size: 13.5px; font-weight: 650; letter-spacing: -.01em; }
@@ -138,7 +144,7 @@ function createMusicPanel(features) {
       .check-option input { margin: 0; accent-color: var(--accent); }
       select { align-self: flex-start; max-width: 100%; padding: 4px 7px; border-radius: 6px; border: 1px solid var(--stroke); background: var(--field); color: var(--text); font: inherit; font-size: 12px; }
       .utility { min-height: 26px; padding: 3px 7px; font-size: 11.5px; color: #c5e5e3; background: transparent; }
-      textarea {
+      textarea, .active-input {
         flex: 1 0 0;
         display: block;
         width: 100%;
@@ -169,36 +175,56 @@ function createMusicPanel(features) {
       .status-line[data-active=true]::before { background: var(--accent); }
       .message { max-height: 6em; overflow: auto; white-space: pre-wrap; color: #f3ce94; }
       .message:empty { display: none; }
-      progress { display: block; appearance: none; width: 100%; height: 4px; border: 0; border-radius: 4px; overflow: hidden; background: #253441; }
+      progress { display: block; appearance: none; width: 100%; height: 8px; border: 0; border-radius: 4px; overflow: hidden; background: #253441; }
       progress::-webkit-progress-bar { background: #253441; }
       progress::-webkit-progress-value { background: var(--accent); }
       #destination { color: var(--accent); font-size: 12.5px; }
       #last-import { align-self: flex-start; }
       #rail { position: absolute; z-index: 1; inset: 0 auto 0 0; width: 7px; cursor: ew-resize; touch-action: none; }
       #rail:hover, #rail:focus-visible { background: #87e1d644; }
+      .active-input { white-space: pre-wrap; overflow-wrap: anywhere; overscroll-behavior: contain; }
+      mark { background: #ffe09a; color: #231a07; border-radius: 3px; box-decoration-break: clone; }
+      .progress-label { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+      .brand { cursor: grab; touch-action: none; user-select: none; }
+      .brand:active { cursor: grabbing; }
+      #dock-side { margin-left: auto; align-self: center; }
+      :host([data-dock=left]) #rail { inset: 0 0 0 auto; }
+      :host([data-dock=bottom]) #rail { inset: 0 0 auto; width: auto; height: 7px; cursor: ns-resize; }
+      #dock-preview { position: fixed; pointer-events: none; border: 3px solid #87e1d6; background: #3e9b9c40; border-radius: 12px; }
+      #dock-preview[data-edge=left] { inset: 8px auto 8px 8px; width: min(36vw,392px); }
+      #dock-preview[data-edge=right] { inset: 8px 8px 8px auto; width: min(36vw,392px); }
+      #dock-preview[data-edge=bottom] { inset: auto 8px 8px; height: min(40vh,370px); }
+      .dock-stack { flex: 1 0 auto; display: flex; flex-direction: column; min-width: 0; gap: var(--space); }
+      .dock-stack:not(:has(> .field-card:not([hidden]))) { display: none; }
+      .column-divider { display: none; }
+      .field-heading > label { flex: 1; }
+      .pane-grip { touch-action: none; user-select: none; padding: 0 2px; min-height: 24px; border: 0; background: transparent; color: var(--muted); cursor: grab; font-size: 17px; }
+      .pane-moves button { min-height: 26px; font-size: 11px; }
+      .field-card[data-drop=before] { box-shadow: inset 0 3px var(--accent); }
+      .field-card[data-drop=after] { box-shadow: inset 0 -3px var(--accent); }
       @container (min-width: 680px) {
-        [role=tabpanel] { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr); align-content: stretch; }
-        #albums-view { grid-template-rows: minmax(min-content, 2fr) minmax(min-content, 3fr); }
-        .album-input { grid-row: 1 / span 2; }
-        .album-results, .album-log { grid-column: 2; }
-        #albums-view:has(.album-failed:not([hidden])) { grid-template-rows: minmax(min-content, 2fr) minmax(min-content, 1.5fr) minmax(min-content, 3fr); }
-        #albums-view:has(.album-failed:not([hidden])) .album-input { grid-row: 1 / span 3; }
-        .album-failed { grid-column: 2; }
+        [role=tabpanel]:has(> .dock-stack:first-child > :not([hidden])):has(> .dock-stack:last-child > :not([hidden])) {
+          display: grid; grid-template-columns: minmax(0,var(--left,47fr)) 7px minmax(0,var(--right,53fr)); gap: 3px;
+        }
+        .dock-stack:has(> :not([hidden])) + .column-divider:has(+ .dock-stack > :not([hidden])) {
+          display: block; background: #35424b; border-radius: 4px; align-self: stretch; cursor: col-resize; touch-action: none;
+        }
+        .column-divider:hover, .column-divider:focus-visible { background: var(--accent); }
       }
       @media (max-height: 700px) {
         .brandbar { padding-block: 9px 7px; }
         main { padding-block: 7px; }
         .field-card { padding: 8px; gap: 6px; }
         [role=tabpanel] { gap: 7px; }
-        textarea { min-height: 48px; }
+        textarea, .active-input { min-height: 48px; }
         #logs, #import-log { min-height: 62px; }
       }
     </style>
     <section class="shell" role="region" aria-labelledby="extension-name">
       <div id="rail" role="separator" aria-label="Resize tools panel" aria-orientation="vertical" tabindex="0" title="Drag to resize, or use the arrow keys"></div>
-      <header class="brandbar"><div class="brand"><span class="record" aria-hidden="true"></span><div><h1 id="extension-name"></h1><small id="market"></small></div></div><button id="hide" title="Hide panel" aria-label="Hide panel">×</button></header>
+      <header class="brandbar"><div class="brand" title="Drag the title bar to dock left, right or bottom"><span class="record" aria-hidden="true"></span><div><h1 id="extension-name"></h1><small id="market"></small></div></div><select id="dock-side" aria-label="Workspace docking"><option value="right">Dock right</option><option value="left">Dock left</option><option value="bottom">Dock bottom</option><option value="reset">Reset layout</option></select><button id="hide" title="Hide panel" aria-label="Hide panel">×</button></header>
       <nav role="tablist" aria-label="Features"></nav><main></main>
-    </section>`;
+    </section><div id="dock-preview" hidden></div>`;
   const el = id => shadow.getElementById(id);
   el('extension-name').textContent = chrome.runtime.getManifest().name;
   el('market').textContent = location.hostname;
@@ -214,7 +240,8 @@ function createMusicPanel(features) {
     page.setAttribute('aria-labelledby', tab.id);
     shadow.querySelector('nav').append(tab);
     shadow.querySelector('main').append(page);
-    return {id: feature.id, tab, page, controller: feature.mount(page)};
+    const controller = feature.mount(page);
+    return {id: feature.id, tab, page, controller, reset: dockPanes(page, pref + 'panes.' + feature.id)};
   });
   function select(id) {
     const current = views.find(view => view.id === id) || views[0];
@@ -240,30 +267,16 @@ function createMusicPanel(features) {
     };
   }
   select(sessionStorage.getItem(pref + 'feature'));
+  const layout = workspaceDock(host, shadow, pref, () => views.forEach(view => view.reset()));
   function open() {
     const wasClosed = !host.isConnected || host.style.display === 'none';
     if (!host.isConnected) document.documentElement.append(host);
     host.style.display = 'block';
-    resize(Number(localStorage.getItem(pref + 'width')) || 392);
+    layout();
     sessionStorage.setItem(pref + 'open', 'yes');
     if (wasClosed) for (const {controller} of views) controller?.onOpen?.();
   }
   el('hide').onclick = () => { host.style.display = 'none'; sessionStorage.removeItem(pref + 'open'); };
-  function resize(w) {
-    const next = Math.round(Math.min(Math.max(275, w), 850, innerWidth - 16));
-    host.style.width = next + 'px';
-    el('rail').setAttribute('aria-valuenow', String(next));
-    return next;
-  }
-  const rail = el('rail');
-  rail.onpointerdown = e => { if (e.button === 0) { e.preventDefault(); rail.setPointerCapture(e.pointerId); } };
-  rail.onpointermove = e => { if (rail.hasPointerCapture(e.pointerId)) resize(innerWidth - e.clientX - 8); };
-  rail.onlostpointercapture = () => localStorage.setItem(pref + 'width', String(host.getBoundingClientRect().width));
-  rail.onkeydown = e => {
-    if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
-    e.preventDefault();
-    localStorage.setItem(pref + 'width', String(resize(host.offsetWidth + (e.key === 'ArrowLeft' ? 24 : -24))));
-  };
   if (!window.name.startsWith('amazonMusicVerifier-') && sessionStorage.getItem(pref + 'open') === 'yes') open();
   return {open};
 }

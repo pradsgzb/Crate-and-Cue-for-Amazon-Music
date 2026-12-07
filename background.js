@@ -85,6 +85,15 @@ async function handle(msg, tabId, origin) {
   const state = job => ({job, owner: owner === tabId ? 'here' : owner == null ? 'none' : 'other'});
   if (msg.op === 'get') return state(saved);
   if (owner != null && owner !== tabId) throw Error('A collection is active in another tab for this marketplace.');
+  if (msg.op === 'clearLog') {
+    if (!saved || saved.id !== msg.id || !Number.isSafeInteger(msg.through) || msg.through < 0)
+      throw Error('Select the saved run again before clearing its log.');
+    const through = Math.max(saved.logOffset || 0, msg.through);
+    saved.logs = saved.logs.slice(through - (saved.logOffset || 0));
+    saved.logOffset = through;
+    await chrome.storage.local.set({[key]: saved});
+    return {through};
+  }
   if ((saved?.id ?? null) !== msg.id || (saved?.revision ?? 0) !== msg.revision)
     throw Error('The saved run changed. Reopen the panel to load its latest progress.');
 
@@ -120,6 +129,12 @@ async function handle(msg, tabId, origin) {
   }
   if (msg.op !== 'save' || owner !== tabId || !saved?.active) throw Error('This tab no longer owns the active run.');
   const job = msg.job;
+  // A checkpoint queued before Clear can arrive afterwards. Keep only entries
+  // beyond the cleared prefix without changing the collector's revision/lease.
+  if ((saved.logOffset || 0) > (job.logOffset || 0)) {
+    job.logs = job.logs.slice(saved.logOffset - (job.logOffset || 0));
+    job.logOffset = saved.logOffset;
+  }
   job.revision = saved.revision + 1;
   await chrome.storage.local.set({[key]: job});
   if (!job.active) await chrome.storage.session.remove(ownerName);

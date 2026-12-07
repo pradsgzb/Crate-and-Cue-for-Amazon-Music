@@ -18,6 +18,7 @@ function makeAlbumView(root, actions, onDraftChange) {
       </div>
       <div class="status-line"><div id="status" class="status" role="status"></div></div>
       <progress id="album-progress" aria-label="Album collection progress" hidden></progress>
+      <small class="progress-label" id="album-percent" hidden></small>
       <div id="message" class="message" role="status"></div>
     </div>
     <div class="field-card album-results">
@@ -34,11 +35,36 @@ function makeAlbumView(root, actions, onDraftChange) {
       <textarea id="failedAlbums" readonly spellcheck="false" placeholder="No albums in this selection."></textarea>
     </div>
     <div class="field-card album-log">
-      <div class="field-heading"><label for="logs">Detailed log</label><button class="utility" id="copyLog">Copy log</button></div>
+      <div class="field-heading"><label for="logs">Detailed log</label><div class="actions"><button class="utility" id="copyLog">Copy log</button><button class="utility" id="clearLog">Clear log</button></div></div>
       <textarea id="logs" readonly spellcheck="false" placeholder="Searches and match decisions appear here."></textarea>
     </div>`;
   const el = id => root.querySelector('#' + id);
   const message = value => { el('message').textContent = value; };
+  const showLog = followingLog(el('logs'));
+  const highlight = activeInput(el('albums'));
+  let source;
+  function currentAlbum(job) {
+    const row = job?.rows[job.position];
+    if (!row || row.status !== 'pending') { highlight('', null); return; }
+    const draft = el('albums').value;
+    if (source?.id !== job.id || source.draft !== draft) {
+      const spans = new Map();
+      parseAlbumList(draft, (key, span) => spans.set(key, span));
+      let text = draft;
+      // A resumed job may belong to an older draft or a different tab.
+      if (!job.rows.every(r => spans.has(albumRecords.key(r.title, r.year)))) {
+        text = job.rows.map(albumRecords.label).join('\n');
+        spans.clear();
+        let offset = 0;
+        for (const r of job.rows) {
+          const end = offset + albumRecords.label(r).length;
+          spans.set(albumRecords.key(r.title, r.year), [offset, end]); offset = end + 1;
+        }
+      }
+      source = {id: job.id, draft, text, spans};
+    }
+    highlight(source.text, source.spans.get(albumRecords.key(row.title, row.year)));
+  }
   el('formats').onclick = () => {
     const help = el('format-help');
     help.hidden = !help.hidden;
@@ -109,6 +135,8 @@ function makeAlbumView(root, actions, onDraftChange) {
     showMatches();
     showFailures();
     el('copyLog').disabled = !display?.logs?.length;
+    el('clearLog').disabled = el('copyLog').disabled || owner === 'other';
+    currentAlbum(running && display === saved ? saved : null);
     const mode = reviewing ? 'Saved results' : running ? 'Running' : display?.position === rows.length ? 'Finished' : 'Paused';
     const processed = rows.filter(row => row.status && row.status !== 'pending').length;
     const reused = rows.filter(row => row.reused).length;
@@ -116,17 +144,7 @@ function makeAlbumView(root, actions, onDraftChange) {
       : owner === 'other' ? 'Running in another tab' : 'Ready';
     if (el('status').textContent !== status) el('status').textContent = status;
     el('status').parentElement.dataset.active = String(Boolean(running));
-    const progress = el('album-progress');
-    progress.hidden = !display || !rows.length;
-    if (!progress.hidden) {
-      progress.max = rows.length;
-      progress.value = processed;
-    }
-    const logs = el('logs'), lines = (display?.logs || []).join('\n');
-    if (lines !== logs.value) {
-      const follow = logs.scrollHeight - logs.scrollTop <= logs.clientHeight + 5;
-      const previous = logs.scrollTop;
-      logs.value = lines; logs.scrollTop = follow ? logs.scrollHeight : previous;
-    }
+    runProgress(el('album-progress'), el('album-percent'), processed, rows.length);
+    showLog((display?.logs || []).join('\n'), display?.id || '');
   }};
 }

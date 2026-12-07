@@ -24,12 +24,15 @@
         "https://music.amazon.com/*"
       ],
       "js": [
+        "ui/activity.js",
+        "ui/docking.js",
         "panel.js",
         "features/albums/records.js",
         "features/albums/input.js",
         "album-page.js",
         "features/albums/view.js",
         "collector.js",
+        "features/playlists/input.js",
         "features/playlists/diagnostics.js",
         "features/playlists/importer.js",
         "features/playlists/view.js",

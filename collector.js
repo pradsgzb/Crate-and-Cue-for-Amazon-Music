@@ -41,7 +41,7 @@ function mountAlbumCollector(root) {
   }
   const panel = makeAlbumView(root, {
     start, resume: () => continueRun('resume'), retryFailed: outcome => continueRun('retryFailed', outcome),
-    pause: () => pauseRun(), history: viewSaved
+    pause: () => pauseRun(), history: viewSaved, clearLog
   }, clearSelection);
   const output = document.createElement('script');
   output.type = 'application/json';
@@ -75,6 +75,17 @@ function mountAlbumCollector(root) {
   const revision = () => ({id: job?.id ?? null, revision: job?.revision ?? 0});
   render();
   const ready = rpc('get').then(accept);
+  async function clearLog() {
+    await ready;
+    if (!job || selectedId !== job.id) return;
+    const id = job.id, through = (job.logOffset || 0) + job.logs.length;
+    await rpc('clearLog', {id, through});
+    if (job?.id === id && through > (job.logOffset || 0)) {
+      job.logs = job.logs.slice(through - (job.logOffset || 0));
+      job.logOffset = through;
+      render();
+    }
+  }
   function log(j, message) {
     j.logs.push(new Date().toLocaleTimeString() + '  ' + message);
     console.info('[Album collector] ' + message);

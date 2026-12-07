@@ -2,7 +2,7 @@
 
 // Adapted from the supplied v4.7 desktop-player importer.
 // The view supplies the input and verification tab after an explicit user action.
-async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress}) {
+async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress, textInput = false}) {
 
   const $ = (root, selector) => root.querySelector(selector);
   const $$ = (root, selector) => Array.from(root.querySelectorAll(selector));
@@ -10,9 +10,13 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress}) 
   const norm = value => String(value ?? '').normalize('NFKC')
     .replace(/[‘’]/g, "'").replace(/[‐‑–—]/g, '-').replace(/\s+/g, ' ').trim().toLowerCase();
   const songKey = (title, artist) => catalog.key(title, artist);
-  const hasSong = (members, song) => members.has(song.track) || members.has(songKey(song.songName, song.artistName)) ||
-    Boolean(knownRelease(song)?.releases.some(release => members.has(release.id))) ||
-    Boolean(song.selected?.artist && members.has(songKey(song.selected.title, song.selected.artist)));
+  function hasSong(members, song) {
+    if (song.track && members.has(song.track)) return true;
+    if (song.year) return false;
+    return Boolean(song.artistName && members.has(songKey(song.songName, song.artistName))) ||
+      Boolean(knownRelease(song)?.releases.some(release => members.has(release.id))) ||
+      Boolean(song.selected?.artist && members.has(songKey(song.selected.title, song.selected.artist)));
+  }
   const label = el => el?.getAttribute('aria-label') || el?.textContent?.trim() || '';
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   const visible = el => Boolean(el?.isConnected && el.getClientRects().length &&
@@ -48,8 +52,7 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress}) 
       track: null, detail: '', attempts: 0, submitted: false, verified: null, searchQueries: [], lookups: [], errors: [], actions: []
     };
     try {
-      row.songName = required(song?.songName, 'songs[' + index + '].songName');
-      row.artistName = required(song?.artistName, 'songs[' + index + '].artistName');
+      Object.assign(row, playlistInput.songFields(song, index));
     } catch (error) { row.status = 'invalid input'; row.detail = error.message; }
     return row;
   });
@@ -163,7 +166,10 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress}) 
       const creditLinks = [...new Set($$(row, 'a[href*="/artists/"]').map(label).filter(Boolean))];
       const title = label(titleEl) || label(link);
       const artist = creditLinks.join(' & ') || label($(row, creditNode));
-      return { row, title, artist, id: trackId(link) };
+      const date = $(row, 'time[datetime],[itemprop="datePublished"],[data-testid*="ReleaseYear" i],[data-testid*="ReleaseDate" i]');
+      const releaseYear = (date?.getAttribute('datetime') || date?.getAttribute('content') || date?.textContent || '')
+        .match(/\b(?:19|20)\d{2}\b/)?.[0];
+      return { row, title, artist, id: trackId(link), releaseYear };
     }
 
     // Recognize a track from its own title link and artist in layouts without
@@ -213,14 +219,18 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress}) 
       return items;
     }
 
-    function evaluate(want, c) {
-      if (!c.title || !c.artist || !c.id) return 'metadata missing';
+    function evaluate(want, c, optionalCredits = false) {
+      if (!c.title || (!c.artist && (!optionalCredits || want.credits)) || !c.id) return 'metadata missing';
       const got = identity(c.title, c.artist);
       const equivalentMaster = !want.remaster && got.remaster && want.title === got.base;
       const sameMaster = want.remaster && got.remaster && want.base === got.base && want.year && want.year === got.year;
       if (want.title !== got.title && !sameMaster && !equivalentMaster) return 'title/version differs';
+      if (optionalCredits && !want.credits) return equivalentMaster ? 2 : 0;
       const sameCredits = want.credits === got.credits;
-      if (!sameCredits && !(got.guests && !want.guests && want.credits === got.lead)) return 'artist differs';
+      if (!sameCredits && !(got.guests && !want.guests && want.credits === got.lead)) {
+        if (optionalCredits && want.credits.split('|').every(name => got.credits.split('|').includes(name))) return equivalentMaster ? 5 : 4;
+        return 'artist differs';
+      }
       return (equivalentMaster ? 2 : 0) + (sameCredits ? 0 : 1);
     }
 
@@ -259,7 +269,25 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress}) 
       return JSON.stringify([id.title, artist ? id.credits : null]);
     }
     const bucket = (title, artist) => identity(title, artist).base;
-    return { titleNode, record, records, match, key, bucket };
+    function choose(song, candidates, yearQuery) {
+      const want = identity(song.songName, song.artistName);
+      const ranked = [];
+      for (const c of candidates) {
+        const rank = evaluate(want, c, true);
+        if (typeof rank !== 'number') continue;
+        if (song.year && (c.releaseYear ? c.releaseYear !== song.year : !yearQuery)) continue;
+        ranked.push({candidate: c, rank: rank + (song.year && !c.releaseYear ? 10 : 0)});
+      }
+      ranked.sort((a, b) => a.rank - b.rank);
+      const best = ranked[0];
+      if (!best) return null;
+      if (song.year && !best.candidate.releaseYear && ranked.some(r => r.rank === best.rank && r.candidate.id !== best.candidate.id))
+        return null;
+      let selection = song.artistName ? 'matching title and artist' : 'first matching title';
+      if (song.year) selection = best.candidate.releaseYear ? 'matching release year' : 'year in query; release year unlisted';
+      return {...best.candidate, selection};
+    }
+    return { titleNode, record, records, match, key, bucket, choose };
   })();
 
   // Amazon catalog releases verified against the track pages. Every link is
@@ -276,7 +304,7 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress}) 
       queries: ['Kong Bonobo Black Sands']
     }]
   ]);
-  const knownRelease = song => releaseIndex.get(songKey(song.songName, song.artistName));
+  const knownRelease = song => song.year ? undefined : releaseIndex.get(songKey(song.songName, song.artistName));
 
   function pressEnter(field) {
     const w = field.ownerDocument.defaultView;
@@ -309,7 +337,7 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress}) 
       const results = shown(root, '[data-testid="CarouselItem"]')[0];
       const empty = !candidates.length && /\bno (?:search )?results\b/i.test(root.innerText);
       const busy = root.matches('[aria-busy="true"]') || shown(root, '[aria-busy="true"]').length > 0;
-      const signature = JSON.stringify(candidates.map(c => [c.id, c.title, c.artist]));
+      const signature = JSON.stringify(candidates.map(c => [c.id, c.title, c.artist, c.releaseYear]));
       const marker = candidates[0]?.row || results || (empty && $(root, 'p,[role="status"],[data-testid*="NoResults" i]'));
       return { candidates, empty, busy, signature, marker, results, heading: inPlaylist ? null : searchHeading(root) };
     }
@@ -334,7 +362,9 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress}) 
         previous = state;
         // A previously selected ID is binding when reopening the menu or using
         // the destination playlist's own Add songs screen.
-        found = expectedId ? state.candidates.find(c => c.id === expectedId) : state.candidates[0];
+        if (expectedId) found = state.candidates.find(c => c.id === expectedId);
+        else if (textInput || song.year || !song.artistName) found = catalog.choose(song, state.candidates, mode.includes('year'));
+        else found = state.candidates[0];
         const rowsChanged = before.marker !== state.marker || before.signature !== state.signature;
         const sameQuery = state.heading === norm(query) && before.heading === state.heading;
         const headingOK = state.heading === null ? before.heading === null : state.heading === norm(query);
@@ -357,7 +387,8 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress}) 
       if (readable && found) {
         trace.selectedId = found.id;
         trace.section = found.section;
-        trace.selection = expectedId ? 'selected track ID' : 'first song result';
+        trace.selection = expectedId ? 'selected track ID' : found.selection || 'first song result';
+        if (song.year) { trace.requestedYear = song.year; trace.catalogYear = found.releaseYear || null; }
         trace.sample = [found.title, found.artist];
       } else if (!state.candidates.length) {
         const root = surface();
@@ -371,10 +402,13 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress}) 
     }
 
     let readable = false;
-    const queries = [[song.songName + ' ' + song.artistName, 'title + artist'],
-    [song.songName, 'title'], [song.songName, 'Songs filter']];
+    const queries = [];
+    if (song.artistName && song.year) queries.push([[song.songName, song.artistName, song.year].join(' '), 'title + artist + year']);
+    if (song.year) queries.push([song.songName + ' ' + song.year, 'title + year']);
+    if (song.artistName) queries.push([song.songName + ' ' + song.artistName, 'title + artist']);
+    queries.push([song.songName, 'title'], [song.songName, 'Songs filter']);
     const work = song.songName.match(/^(.+?),\s*(?:CD|L\.|K\.|BWV|Op\.)\s*\d+/i);
-    if (work) {
+    if (work && song.artistName) {
       const performers = song.artistName.split(/\s*(?:,|&)\s*/);
       queries.push([work[1] + ' ' + performers[performers.length - 1], 'work + performer']);
     }
@@ -1429,7 +1463,7 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress}) 
   const titleCounts = new Map();
   for (const [i, row] of rows.entries()) {
     if (row.status === 'invalid input') continue;
-    const key = songKey(row.songName, row.artistName);
+    const key = JSON.stringify([songKey(row.songName, row.artistName), row.year || '']);
     if (seenInputs.has(key)) {
       row.status = 'duplicate input';
       row.duplicateOf = seenInputs.get(key) + 1;
@@ -1481,6 +1515,9 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress}) 
 
   function planMissing() {
     const missing = eligible.filter(row => {
+      // A title without credits, or a request for a particular year, needs a
+      // catalog binding before playlist membership can settle it.
+      if (row.year || !row.artistName) return true;
       if (hasSong(existing, row)) {
         row.status = 'already present';
         return false;
@@ -1506,7 +1543,7 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress}) 
       }
       return true;
     });
-    report.missingSongs = missing.map(({ songName, artistName }) => ({ songName, artistName }));
+    report.missingSongs = missing.map(({ songName, artistName, year }) => ({ songName, artistName, year }));
     if (savePending && !targetUrl) {
       report.scanWarning = 'The saved playlist page is still being indexed. Each addition requires its exact name in the picker.';
       console.info(report.scanWarning);
@@ -1691,6 +1728,7 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress}) 
     for (const [i, row] of missing.entries()) {
       await finishLateDialog();
       active = row;
+      diagnostics.current(row);
       if (savePending && !targetUrl && (i === 1 || (i > 0 && i % 10 === 0))) {
         // When indexing catches up, resume membership checks for the rest of the queue.
         const url = playlistOn(audit.document) || playlistOn(document) ||
@@ -1698,10 +1736,11 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress}) 
             ? await findTarget(true) : null);
         if (url) await bindTarget(url, 'during import');
       }
-      console.info('[' + (i + 1) + '/' + missing.length + '] ' + row.songName + ' — ' + row.artistName);
+      console.info('[' + (i + 1) + '/' + missing.length + '] ' + playlistInput.label(row));
       await runSong(row);
       console.info('[Amazon Music] ' + row.index + ' | ' + row.status + ' | ' + row.songName);
       active = null;
+      diagnostics.current(null);
     }
   } catch (error) {
     diagnostics.fail(error.message);

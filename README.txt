@@ -8,7 +8,17 @@ Open the extension on music.amazon.in or music.amazon.com. Choose Album URLs to 
 Install or update in Chrome
 1. For a first install, extract the full ZIP into a folder. Open chrome://extensions, enable Developer mode, choose Load unpacked, and select the folder containing manifest.json.
 2. To update an unpacked installation, extract the full package or changed-files patch into the existing extension folder. Preserve the subfolders. Click Reload on the extension card, then refresh each open Amazon Music tab.
-3. Click Crate & Cue for Amazon Music in the Extensions menu or pin its toolbar icon. Drag the panel's left edge to resize. You can also focus the edge and use the Left and Right arrow keys. The input, results and logs share the available height. Widen the dock for a two-column view. Use × to hide the panel and the toolbar icon to reopen it.
+3. Click Crate & Cue for Amazon Music in the Extensions menu or pin its toolbar icon. Use × to hide the workspace and the toolbar icon to reopen it.
+
+Workspace layout
+Drag the title bar toward the left, right or bottom edge of the Amazon Music tab. Release when the docking preview appears. The docking dropdown in the header offers the same positions. Drag the workspace's inner edge to resize, or focus the edge and use the arrow keys.
+
+Drag a pane's dotted grip onto the upper or lower half of another pane to place it above or below that pane in its column. Click the grip for Move up, Move down, Dock left and Dock right. Wide workspaces display two columns with a draggable divider. Narrow workspaces stack the columns. The divider also supports the Left and Right arrow keys. Layouts are saved on each marketplace. Choose Reset layout in the docking dropdown to restore the original pane order, sizes and right-side dock.
+
+Progress and logs
+Each feature displays a progress bar, percentage and processed count. During a lookup, the input highlights the active album or song and scrolls it into view. The original input is editable again when the operation ends. If an album run resumes with a different draft, the highlighted view uses the saved run's album names and years. For playlists, the processed count includes duplicate, invalid and already-present entries as they are identified. Final playlist verification is reported separately.
+
+New events appear at the bottom of each log. Scroll up to read earlier events. Scroll back to the bottom to follow new activity again. Clear log removes the displayed history from that run's saved log. New events continue to appear during an active run. Clearing keeps the input, results, counts and retry information.
 
 Album URLs
 A fresh panel has an empty Matched album URLs field. Editing the input for your next list also clears the displayed results. Paste your albums and click Start new list. Choose Formats beside the input for a quick format guide. The extension searches one album at a time in the current tab. For each title it tries these queries, stopping at a verified match.
@@ -73,7 +83,31 @@ Paste one entry per line or several separated by commas. Markdown heading and bo
 You can also paste two tab-separated columns directly from a spreadsheet. The collector keeps the input order, skips repeated title/year pairs, and searches remakes such as Devdas (1955) and Devdas (2002) separately. If an entry is invalid, the panel displays the error before starting the run.
 
 Playlist creator
-Use the signed-in English desktop player. Paste a JSON object with the destination playlist name in albumName and the requested recordings in songs. Each song has a songName and an artistName.
+Use Playlist Text in the signed-in English desktop player. For text input, choose whether the first nonblank row contains the album / playlist name. If it does, that row names the destination and the songs start below it. Otherwise enter the destination in the required Album / playlist name box. Expand Preview to check the song count, credits, years and destination before importing.
+
+One song per row accepts a title alone, title and artist, title and year, or all three. You can mix these forms. Use commas, tabs, pipes or semicolons. Quote a field that contains its separator. For example, with “First row contains the playlist name” checked:
+
+Sunday Kitchen Radio
+Lovely Day, Bill Withers, 1977
+Dancing Queen, ABBA
+Shape of You, 2017
+Happy
+"Signed, Sealed, Delivered (I'm Yours)", Stevie Wonder
+
+To paste just song titles separated by commas, choose “Comma-separated titles”. For example:
+
+Lovely Day, Dancing Queen, Happy
+
+That setting reads “Happy, Yellow” as two songs. “One song per row” reads the same line as the song Happy by the artist Yellow. Quote a song title containing a comma in either mode. A four-digit second field in row mode is interpreted as a year. For an artist whose name is a four-digit number, use an explicit Artist column heading. Supported years are 1900 through 2099.
+
+You can paste spreadsheet columns, a Markdown table, or a bulleted or numbered list. Optional column headings such as Song, Artist and Year can appear in any order. This Markdown example automatically suggests using the first row as the playlist name unless you have already chosen the setting:
+
+| Khushiyon Ka Safar |        |
+| ----------------- | ------ |
+| Shape of You       | Ed Sheeran |
+| Kala Chashma       | Amar Arshi, Badshah & Neha Kakkar |
+
+Existing playlist JSON uses albumName for the destination and songs for the recordings. Pasting it hides the text-format and naming controls. For example:
 
 {
   "albumName": "Sunday Kitchen Radio",
@@ -85,9 +119,9 @@ Use the signed-in English desktop player. Paste a JSON object with the destinati
 
 Click Import as public playlist when you want to create the playlist or update an existing one. The importer selects Public on creation and can make a matching private playlist public. It opens one verification tab. Keep that tab and the original tab open. If two playlists have the same name, open the intended playlist in the original tab before starting. If the playlist picker still cannot distinguish them, use a unique name.
 
-The importer scans the destination, skips recognized recordings and duplicate input, and searches for missing songs by title and artist. The source importer selects the first Song result in display order. Amazon may rank a cover or different version first. The log identifies the selected recording and distinguishes submitted songs from membership verified in the destination. A run marked complete also verifies public visibility.
+The importer scans the destination, skips recognized recordings and duplicate input, and searches for missing songs. With text, it matches the track title and any supplied artist. For a title alone, Amazon's result order breaks ties. A year in the input prioritizes results with that release year and excludes visibly conflicting dates. If Amazon omits the release year, a year-qualified search can select a single best title/credit match. The log marks its year as unlisted. Tied unlisted recordings stay unresolved. The original JSON title-and-artist workflow retains its first-song-result behavior. Each log identifies the selected recording and distinguishes submission from verified playlist membership.
 
-Open playlist takes you to the destination after the importer identifies it. Copy log exports the diagnostic summary and per-song records. View last import log recovers the latest import log saved in the original tab after a refresh. To continue an interrupted import, submit the same JSON again. The importer rescans playlist membership before adding missing songs. Each marketplace runs one collection or import at a time.
+Open playlist takes you to the destination after the importer identifies it. Copy log exports the diagnostic summary and per-song records. View last import log recovers the latest import log saved in the original tab after a refresh. To continue an interrupted import, submit the same input with the same destination and text format. The importer rescans playlist membership before adding missing songs. Each marketplace runs one collection or import at a time.
 
 Development and troubleshooting
 This is a Manifest V3 extension built from local JavaScript files. Load the extracted folder directly. The content scripts run in Chrome's isolated world, and console-results.js is the page-console adapter. Account changes are initiated only from the Playlist creator view.
@@ -96,9 +130,11 @@ manifest.json                      Permissions, toolbar action and ordered conte
 background.js                      Service worker, album checkpoints and marketplace ownership
 app.js                             Feature registry, startup and toolbar message handling
 panel.js                           Shared dock, keyboard navigation, resizing and clipboard
+ui/docking.js, ui/activity.js      Dock positions, pane placement, highlights, progress and log scrolling
 features/albums/input.js, view.js   Album parsing and display
 collector.js, album-page.js         Sequential lookup and Amazon album-page reading
-features/playlists/view.js          Playlist input, import action and progress
+features/playlists/input.js         Text and JSON parsing, input validation and source ranges
+features/playlists/view.js          Playlist preview, destination naming, import action and progress
 features/playlists/importer.js      Supplied v4.7 importer adapted for explicit invocation
 features/playlists/diagnostics.js   Per-song reports and import log checkpoints
 
