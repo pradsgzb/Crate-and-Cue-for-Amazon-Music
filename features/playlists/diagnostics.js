@@ -1,6 +1,6 @@
 'use strict';
 
-function createPlaylistDiagnostics({report, rows, name, onProgress}) {
+function createPlaylistDiagnostics({report, rows, name, onProgress, draftId}) {
   const key = 'amazonMusic.import.latest';
   const run = { version: '4.7', extensionVersion: chrome.runtime.getManifest().version, run: Date.now().toString(36), started: new Date().toISOString(), phase: 'setup' };
   const events = [], seen = new Map();
@@ -16,15 +16,17 @@ function createPlaylistDiagnostics({report, rows, name, onProgress}) {
       submitted: rows.filter(s => s.submitted).length, verifiedAfterSubmit: rows.filter(s => s.verified && s.submitted && s.status !== 'skipped duplicate').length, byStatus
     };
   }
-  function text() {
+  function text(compact = false) {
     const lines = ['--- AMAZON MUSIC IMPORT LOG BEGIN ---', JSON.stringify({
       ...run, playlist: name, url: report.url, ...summary(), visibility: report.visibility, complete: report.complete,
-      plannedSearches: report.missingSongs?.length, playlistScans: report.playlistScans, scanWarning: report.scanWarning, visibilityChecks: report.visibilityChecks,
-      destinationChecks: report.destinationChecks, queuedSongs: report.missingSongs?.map(s => s.songName),
-      stillUnverified: run.finished ? rows.filter(s => s.status !== 'duplicate input' && s.verified !== true)
-        .map(s => ({ title: s.songName, artist: s.artistName, year: s.year, status: s.status })) : undefined, error: report.error
+      plannedSearches: report.missingSongs?.length, playlistScans: compact ? undefined : report.playlistScans, scanWarning: report.scanWarning,
+      visibilityChecks: compact ? undefined : report.visibilityChecks, destinationChecks: compact ? undefined : report.destinationChecks,
+      queuedSongs: compact ? undefined : report.missingSongs?.map(s => s.songName),
+      stillUnverified: report.failures, failureReportVersion: 1, draftId, error: report.error
     })];
-    return lines.concat(events).join('\n');
+    const history = lines.concat(compact ? ['The detailed log exceeded tab storage. The final results are saved below.'] : events);
+    if (report.failures) history.push('', playlistFailures.footer(report.failures));
+    return history.join('\n');
   }
   function recordChanges() {
     for (const row of rows) {
@@ -61,7 +63,11 @@ function createPlaylistDiagnostics({report, rows, name, onProgress}) {
     if (message) append(message);
     report.summary = summary();
     const log = events.length ? text() : '';
-    try { if (log) sessionStorage.setItem(key, log); } catch { /* The panel still has the current log. */ }
+    try { if (log) sessionStorage.setItem(key, log); } catch {
+      if (run.finished) {
+        try { sessionStorage.setItem(key, text(true)); } catch { /* The full log remains available in the panel. */ }
+      }
+    }
     onProgress({phase: run.phase, summary: report.summary, activeIndex, log, clearLog, runId: run.run});
   }
   function phase(value) { activeIndex = null; run.phase = value; checkpoint(value); }
@@ -77,6 +83,7 @@ function createPlaylistDiagnostics({report, rows, name, onProgress}) {
   function stage(song, value) { song.stage = value; checkpoint(); }
   function finish() {
     run.finished = new Date().toISOString();
+    report.failures = playlistFailures.collect(rows, report);
     phase(report.complete ? 'complete' : 'incomplete');
     console.info(text());
     console.info('Use Copy log in Playlist creator.');

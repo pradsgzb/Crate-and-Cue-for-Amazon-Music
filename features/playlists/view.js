@@ -6,6 +6,11 @@ function mountPlaylistCreator(root) {
       <div class="field-heading"><label for="playlist-json">Playlist Text</label></div>
       <p class="hint" id="playlist-format">Enter one song per row, with optional artist and year. You can also paste a list of titles, a spreadsheet, a Markdown table, or playlist JSON.</p>
       <textarea id="playlist-json" aria-describedby="playlist-format" spellcheck="false" placeholder="Shape of You, Ed Sheeran, 2017&#10;Happy, Pharrell Williams"></textarea>
+      <div id="failure-review" hidden>
+        <p class="hint" id="failure-count" role="status"></p>
+        <div class="actions"><button class="utility" id="edit-playlist-text">Edit text</button>
+          <button class="utility" id="prepare-retry">Prepare retry</button></div>
+      </div>
       <div class="playlist-options" id="text-options">
         <label for="text-mode">Text format</label><select id="text-mode">
           <option value="rows">One song per row</option><option value="titles">Comma-separated titles</option>
@@ -52,7 +57,50 @@ function mountPlaylistCreator(root) {
     }
     list.append(fragment);
   }
+  const highlight = activeInput(field), writeLog = followingLog(logArea);
+  let review = null, reviewing = false;
+  function showMarks(show) {
+    reviewing = show;
+    el('edit-playlist-text').textContent = show ? 'Edit text' : 'Show highlights';
+    const marks = show ? review.map(issue => ({span: parsed.spans[issue.index - 1], reason: issue.reason})) : null;
+    highlight(field.value, null, marks);
+  }
+  function clearReview() {
+    review = null;
+    el('failure-review').hidden = true;
+    showMarks(false);
+  }
+  function showReview(issues) {
+    if (!issues?.length || !parsed || issues.some(issue => !parsed.spans[issue.index - 1])) return;
+    review = issues;
+    el('failure-count').textContent = issues.length + (issues.length === 1 ? ' song needs' : ' songs need') +
+      ' review. Red underlines mark these entries. See the end of the log for reasons.';
+    el('failure-review').hidden = false;
+    showMarks(true);
+  }
+  el('edit-playlist-text').onclick = () => {
+    if (token || !review) return;
+    const span = parsed.spans[review[0].index - 1];
+    showMarks(!reviewing);
+    if (!reviewing) { field.focus(); field.setSelectionRange(...span); }
+  };
+  el('prepare-retry').onclick = () => {
+    if (token || !review) return;
+    const {input} = parsed;
+    const retry = playlistFailures.retryText(input, review, json);
+    if (!json) {
+      firstChoice = 'false'; nameField.value = input.albumName; mode.value = 'rows';
+      sessionStorage.setItem(draftKey + '.first', firstChoice);
+      sessionStorage.setItem(draftKey + '.name', nameField.value);
+      sessionStorage.setItem(draftKey + '.mode', mode.value);
+    }
+    field.value = retry;
+    field.dispatchEvent(new Event('input'));
+    field.focus();
+    message('Retry list prepared. Check the entries, then choose Import as public playlist.');
+  };
   function update() {
+    clearReview();
     const source = playlistInput.inspect(field.value);
     json = source.json;
     first.checked = firstChoice == null ? source.suggestsName : firstChoice === 'true';
@@ -81,7 +129,6 @@ function mountPlaylistCreator(root) {
   preview.ontoggle = previewRows;
   update();
   let token = null, abort = null, clearCurrent = null;
-  const highlight = activeInput(field), writeLog = followingLog(logArea);
   function showLog(log, run) {
     writeLog(log, run);
     el('copy-import').disabled = !log;
@@ -105,15 +152,25 @@ function mountPlaylistCreator(root) {
     else { sessionStorage.removeItem('amazonMusic.import.latest'); showLog('', ''); }
     message('Import log cleared.');
   };
-  el('last-import').onclick = () => {
+  el('last-import').onclick = async () => {
     const saved = sessionStorage.getItem('amazonMusic.import.latest');
     if (saved) {
-      let info;
-      try { info = JSON.parse(saved.split('\n')[1]); } catch { /* Older log format. */ }
-      showLog(saved, info?.run || 'saved');
+      const {log, info, issues} = playlistFailures.readLog(saved);
+      if (log !== saved) {
+        try { sessionStorage.setItem('amazonMusic.import.latest', log); } catch { /* The panel has the formatted log. */ }
+      }
+      clearReview();
+      showLog(log, info?.run || 'saved');
       showDestination(info?.url);
       if (Number.isInteger(info?.processed)) runProgress(el('import-progress'), el('import-percent'), info.processed, info.requested);
       message('Showing the last import log saved in this tab.');
+      const draft = parsed;
+      if (issues?.length && draft) {
+        const matched = info.draftId
+          ? (await playlistFailures.draftId(field.value, draft.input) === info.draftId ? issues : null)
+          : playlistFailures.legacyIndices(info, issues, draft.input);
+        if (parsed === draft && !token) showReview(matched);
+      }
     }
     else message('No saved import log in this tab.');
   };
@@ -154,7 +211,8 @@ function mountPlaylistCreator(root) {
       runProgress(el('import-progress'), el('import-percent'), 0, input.songs.length);
       showLog('', token);
       showDestination(null);
-      const report = await importAmazonMusicPlaylist(input, {verifier, textInput: !json, signal: abort.signal, onProgress(p) {
+      const draftId = await playlistFailures.draftId(source, input);
+      const report = await importAmazonMusicPlaylist(input, {verifier, draftId, textInput: !json, signal: abort.signal, onProgress(p) {
         clearCurrent = p.clearLog;
         showLog(p.log, p.runId);
         runProgress(el('import-progress'), el('import-percent'), p.summary.processed, p.summary.requested);
@@ -163,6 +221,7 @@ function mountPlaylistCreator(root) {
           (p.summary.requested - p.summary.duplicateInputs) + ' verified · ' + p.summary.submitted + ' submitted';
       }});
       showDestination(report.url);
+      showReview(report.failures);
       if (report.error) message(report.error);
     } catch (e) {
       message(e.message);
@@ -173,7 +232,8 @@ function mountPlaylistCreator(root) {
       }
       // An unused blank tab can be closed. Leave a navigated playlist available to inspect.
       try { if (!verifier.closed && verifier.location.href === 'about:blank') verifier.close(); } catch { /* Sign-in can change origin. */ }
-      token = null; abort = null; clearCurrent = null; highlight('', null);
+      token = null; abort = null; clearCurrent = null;
+      if (!review) highlight('', null);
       el('import-status').parentElement.dataset.active = 'false';
       start.disabled = false; field.readOnly = false; el('last-import').disabled = false;
       first.disabled = mode.disabled = nameField.disabled = false;

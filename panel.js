@@ -184,6 +184,8 @@ function createMusicPanel(features) {
       #rail:hover, #rail:focus-visible { background: #87e1d644; }
       .active-input { white-space: pre-wrap; overflow-wrap: anywhere; overscroll-behavior: contain; }
       mark { background: #ffe09a; color: #231a07; border-radius: 3px; box-decoration-break: clone; }
+      mark.failed-song { background: #652c39; color: #fff0f2; text-decoration: underline dotted; text-underline-offset: 2px; }
+      #failure-count { color: #ffb8c4; }
       .progress-label { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
       .brand { cursor: grab; touch-action: none; user-select: none; }
       .brand:active { cursor: grabbing; }

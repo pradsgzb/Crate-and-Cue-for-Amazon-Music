@@ -121,7 +121,11 @@ Click Import as public playlist when you want to create the playlist or update a
 
 The importer scans the destination, skips recognized recordings and duplicate input, and searches for missing songs. With text, it matches the track title and any supplied artist. For a title alone, Amazon's result order breaks ties. A year in the input prioritizes results with that release year and excludes visibly conflicting dates. If Amazon omits the release year, a year-qualified search can select a single best title/credit match. The log marks its year as unlisted. Tied unlisted recordings stay unresolved. The original JSON title-and-artist workflow retains its first-song-result behavior. Each log identifies the selected recording and distinguishes submission from verified playlist membership.
 
-Open playlist takes you to the destination after the importer identifies it. Copy log exports the diagnostic summary and per-song records. View last import log recovers the latest import log saved in the original tab after a refresh. To continue an interrupted import, submit the same input with the same destination and text format. The importer rescans playlist membership before adding missing songs. Each marketplace runs one collection or import at a time.
+Open playlist takes you to the destination after the importer identifies it. At the bottom of the completed Import log, “Failed or unverified songs” lists each affected input number, song, artist, optional year and reason. A track submitted to Amazon can still be awaiting confirmation. The log distinguishes that outcome from a failed search, invalid input or a song the importer never reached. Verified songs and duplicate input rows are excluded.
+
+The same entries are underlined in red in Playlist Text. Hover over an underline for the reason, or read the closing list in the log. Choose Edit text to correct the source. Prepare retry loads only the listed entries into the editor and keeps the playlist name. Review the list, then choose Import as public playlist to run it. Each import checks existing playlist membership.
+
+Copy log exports the full displayed log. View last import log recovers the latest log saved in the original tab after a refresh and restores highlights when the draft matches. For completed logs saved before failure highlighting was introduced, this button builds the closing list from the recorded statuses and available details. If the draft has changed, the log remains available. To continue an interrupted import without a final report, submit the same input with the same destination and text format. Each marketplace runs one collection or import at a time.
 
 Development and troubleshooting
 This is a Manifest V3 extension built from local JavaScript files. Load the extracted folder directly. The content scripts run in Chrome's isolated world, and console-results.js is the page-console adapter. Account changes are initiated only from the Playlist creator view.
@@ -137,6 +141,7 @@ features/playlists/input.js         Text and JSON parsing, input validation and 
 features/playlists/view.js          Playlist preview, destination naming, import action and progress
 features/playlists/importer.js      Supplied v4.7 importer adapted for explicit invocation
 features/playlists/diagnostics.js   Per-song reports and import log checkpoints
+features/playlists/failures.js      Failure reasons, saved-log recovery and retry drafts
 
 To add a view, define a mount(root) function, list its script before app.js in manifest.json, and register its id, label and mount function in app.js. The mount function can return an onOpen hook. The shell handles navigation, visibility and resizing.
 

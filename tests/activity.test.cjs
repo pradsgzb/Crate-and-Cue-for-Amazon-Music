@@ -34,7 +34,7 @@ test('clearing a running playlist starts a fresh chronological log and keeps pro
   const store = new Map();
   const env = {chrome:{runtime:{getManifest:()=>({version:'0.0.0.2'})}},
     sessionStorage:{setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},console:{info(){}}};
-  const diagnostics = runInNewContext(source('features/playlists/input.js')+'\n'+source('features/playlists/diagnostics.js')+'\ncreatePlaylistDiagnostics',env);
+  const diagnostics = runInNewContext(['input','failures','diagnostics'].map(name => source('features/playlists/' + name + '.js')).join('\n')+'\ncreatePlaylistDiagnostics',env);
   const rows = [{index:1,songName:'First',artistName:'A',status:'duplicate input',stage:'queued'},
     {index:2,songName:'Next',artistName:'B',status:'not processed',stage:'queued'}];
   const report = {complete:false};
@@ -46,6 +46,6 @@ test('clearing a running playlist starts a fresh chronological log and keeps pro
   rows[1].status='no song result'; d.current(null); d.finish();
   assert.equal(update.summary.processed,2); assert.equal(update.summary.verified,0);
   assert.ok(!update.log.includes('Opened import'));assert.ok(!update.log.includes('catalog search'));
-  assert.match(update.log.split('\n').at(-1),/incomplete$/);
+  assert.match(update.log.split('\n').at(-1),/^#2 Next — B — No matching song/);
   assert.equal(store.get('amazonMusic.import.latest'),update.log);
 });

@@ -33,6 +33,7 @@
         "features/albums/view.js",
         "collector.js",
         "features/playlists/input.js",
+        "features/playlists/failures.js",
         "features/playlists/diagnostics.js",
         "features/playlists/importer.js",
         "features/playlists/view.js",

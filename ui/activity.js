@@ -44,9 +44,28 @@ function activeInput(field) {
       preview.scrollTop += current.top - box.top - Math.max(0, (preview.clientHeight - current.height) / 2);
   }
   new ResizeObserver(reveal).observe(preview);
-  return (text, range) => {
+  return (text, range, failures) => {
+    if (failures?.length) {
+      const nodes = document.createDocumentFragment();
+      let end = 0;
+      for (const {span, reason} of failures) {
+        const item = document.createElement('mark');
+        item.className = 'failed-song';
+        item.textContent = text.slice(...span);
+        item.title = reason;
+        item.setAttribute('aria-label', item.textContent + ' — ' + reason);
+        nodes.append(text.slice(end, span[0]), item);
+        end = span[1];
+      }
+      preview.replaceChildren(nodes, text.slice(end));
+      field.hidden = true; preview.hidden = false;
+      previous = null; mark = preview.querySelector('mark');
+      reveal();
+      return;
+    }
     if (!range) {
       field.hidden = false; preview.hidden = true; previous = null; mark = null;
+      if (preview.firstChild) preview.replaceChildren();
       return;
     }
     if (previous?.text === text && previous.start === range[0] && previous.end === range[1]) return;

@@ -2,7 +2,7 @@
 
 // Adapted from the supplied v4.7 desktop-player importer.
 // The view supplies the input and verification tab after an explicit user action.
-async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress, textInput = false}) {
+async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress, textInput = false, draftId}) {
 
   const $ = (root, selector) => root.querySelector(selector);
   const $$ = (root, selector) => Array.from(root.querySelectorAll(selector));
@@ -53,7 +53,11 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress, t
     };
     try {
       Object.assign(row, playlistInput.songFields(song, index));
-    } catch (error) { row.status = 'invalid input'; row.detail = error.message; }
+    } catch (error) {
+      row.songName = typeof song?.songName === 'string' ? song.songName.trim() : '';
+      row.artistName = typeof song?.artistName === 'string' ? song.artistName.trim() : '';
+      row.status = 'invalid input'; row.detail = error.message;
+    }
     return row;
   });
 
@@ -269,20 +273,25 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress, t
       return JSON.stringify([id.title, artist ? id.credits : null]);
     }
     const bucket = (title, artist) => identity(title, artist).base;
-    function choose(song, candidates, yearQuery) {
+    function choose(song, candidates, yearQuery, rejected) {
       const want = identity(song.songName, song.artistName);
       const ranked = [];
       for (const c of candidates) {
         const rank = evaluate(want, c, true);
-        if (typeof rank !== 'number') continue;
-        if (song.year && (c.releaseYear ? c.releaseYear !== song.year : !yearQuery)) continue;
+        if (typeof rank !== 'number') { rejected?.add(rank); continue; }
+        if (song.year && (c.releaseYear ? c.releaseYear !== song.year : !yearQuery)) {
+          rejected?.add(c.releaseYear ? 'release year differs' : 'release year unlisted');
+          continue;
+        }
         ranked.push({candidate: c, rank: rank + (song.year && !c.releaseYear ? 10 : 0)});
       }
       ranked.sort((a, b) => a.rank - b.rank);
       const best = ranked[0];
       if (!best) return null;
-      if (song.year && !best.candidate.releaseYear && ranked.some(r => r.rank === best.rank && r.candidate.id !== best.candidate.id))
+      if (song.year && !best.candidate.releaseYear && ranked.some(r => r.rank === best.rank && r.candidate.id !== best.candidate.id)) {
+        rejected?.add('ambiguous year');
         return null;
+      }
       let selection = song.artistName ? 'matching title and artist' : 'first matching title';
       if (song.year) selection = best.candidate.releaseYear ? 'matching release year' : 'year in query; release year unlisted';
       return {...best.candidate, selection};
@@ -384,6 +393,11 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress, t
         ms: Date.now() - started, rows: state.candidates.length, fresh, busy: state.busy, heading: state.heading,
         outcome: !readable ? 'no fresh results' : found ? 'selected' : expectedId ? 'selected track ID absent' : 'no song result'
       });
+      if (readable && !found && !expectedId && state.candidates.length && (textInput || song.year || !song.artistName)) {
+        const rejected = new Set();
+        catalog.choose(song, state.candidates, mode.includes('year'), rejected);
+        trace.rejected = [...rejected];
+      }
       if (readable && found) {
         trace.selectedId = found.id;
         trace.section = found.section;
@@ -1456,7 +1470,7 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress, t
     playlist: name, url: targetUrl, visibility: 'unverified', visibilityChecks: [],
     destinationChecks: [], complete: false, playlistScans: [], missingSongs: null, songs: rows, error: null
   };
-  const diagnostics = createPlaylistDiagnostics({report, rows, name, onProgress});
+  const diagnostics = createPlaylistDiagnostics({report, rows, name, onProgress, draftId});
   const seenInputs = new Map();
   const requestedIds = new Set();
   const eligible = [];
@@ -1663,6 +1677,7 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress, t
   async function runSong(row) {
     for (let attempt = 1; attempt <= 2; attempt++) {
       row.attempts = attempt;
+      if (attempt > 1) row.detail = '';
       try {
         await processSong(row);
         return;
@@ -1776,10 +1791,7 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress, t
     songName, artistName, selectedTitle: selected?.title, selectedArtist: selected?.artist, status, detail
   })));
   if (report.error) console.warn(report.error);
-  const remaining = rows.filter(row => row.status !== 'duplicate input' && row.verified !== true);
-  if (remaining.length) {
-    console.table(remaining.map(row => ({ song: row.songName, artist: row.artistName, status: row.status })));
-  }
+  if (report.failures.length) console.table(report.failures);
   console.info('Requested recordings verified: ' + report.summary.verified + ' of ' +
     (rows.length - report.summary.duplicateInputs) + '. Playlist visibility: ' + report.visibility + '.', report);
   return report;
