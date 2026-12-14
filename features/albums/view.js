@@ -4,11 +4,11 @@ function makeAlbumView(root, actions, onDraftChange) {
   root.innerHTML = `
     <div class="field-card album-input">
       <div class="field-heading">
-        <label for="albums">Album names and years</label>
+        <label for="albums">Album search text</label>
         <button type="button" class="utility" id="formats" aria-expanded="false" aria-controls="format-help">Formats</button>
       </div>
-      <p id="format-help" class="hint help" hidden>Paste one title and year per line, separated by a comma, pipe, semicolon, or tab. Title (Year) lists, Markdown groups, and JSON arrays with “Album Name” and “Year” also work.</p>
-      <textarea id="albums" spellcheck="false" placeholder="Devdas, 1955&#10;Devdas, 2002"></textarea>
+      <p id="format-help" class="hint help" hidden>Enter one search per line. Use any text, including a title alone or a title with an artist or year. Commas stay in the search. Grouped Title (Year) lists and JSON arrays with “Album Name” also work.</p>
+      <textarea id="albums" spellcheck="false" placeholder="Thanda Thanda Pani, Baba Sehgal&#10;Devdas, 2002&#10;Made in India"></textarea>
       <label class="check-option"><input type="checkbox" id="skipProcessed"> Skip previously processed albums</label>
       <div class="actions">
         <button class="primary" id="start">Start new list</button>
@@ -23,7 +23,7 @@ function makeAlbumView(root, actions, onDraftChange) {
     </div>
     <div class="field-card album-results">
       <div class="field-heading"><label for="urls">Matched album URLs</label><button class="utility" id="copy">Copy list</button></div>
-      <select id="matchFormat" aria-label="Matched list format"><option value="labeled">URL — Album (Year)</option><option value="plain">URLs only</option></select>
+      <select id="matchFormat" aria-label="Matched list format"><option value="labeled">URL — Search text</option><option value="plain">URLs only</option></select>
       <textarea id="urls" readonly spellcheck="false" placeholder="Matched links appear here."></textarea>
     </div>
     <div class="field-card album-failed" id="failedCard" hidden>
@@ -52,18 +52,18 @@ function makeAlbumView(root, actions, onDraftChange) {
       parseAlbumList(draft, (key, span) => spans.set(key, span));
       let text = draft;
       // A resumed job may belong to an older draft or a different tab.
-      if (!job.rows.every(r => spans.has(albumRecords.key(r.title, r.year)))) {
+      if (!job.rows.every(r => spans.has(albumRecords.key(r)))) {
         text = job.rows.map(albumRecords.label).join('\n');
         spans.clear();
         let offset = 0;
         for (const r of job.rows) {
           const end = offset + albumRecords.label(r).length;
-          spans.set(albumRecords.key(r.title, r.year), [offset, end]); offset = end + 1;
+          spans.set(albumRecords.key(r), [offset, end]); offset = end + 1;
         }
       }
       source = {id: job.id, draft, text, spans};
     }
-    highlight(source.text, source.spans.get(albumRecords.key(row.title, row.year)));
+    highlight(source.text, source.spans.get(albumRecords.key(row)));
   }
   el('formats').onclick = () => {
     const help = el('format-help');

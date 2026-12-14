@@ -4,20 +4,15 @@ function parseAlbumList(text, onEntry) {
   const result = {rows: [], errors: [], duplicates: 0};
   const seen = new Set();
 
-  function add(name, year, where, span) {
-    const title = typeof name === 'string' ? name.trim() : '';
-    if (!title || !['number', 'string'].includes(typeof year) || !/^(?:19|20)\d{2}$/.test(String(year).trim())) {
-      result.errors.push(where + ' needs an album name and a four-digit year.');
-      return;
-    }
-    const releaseYear = Number(year);
-    const key = albumRecords.key(title, releaseYear);
+  function add(query, span) {
+    const row = {query};
+    const key = albumRecords.key(row);
     if (seen.has(key)) {
       result.duplicates++;
       return;
     }
     seen.add(key);
-    result.rows.push({title, year: releaseYear});
+    result.rows.push(row);
     if (span) onEntry?.(key, span);
   }
 
@@ -33,7 +28,7 @@ function parseAlbumList(text, onEntry) {
       // The sample permits a trailing comma after the final object.
       entries = JSON.parse(source.replace(/,\s*\]$/, ']'));
     } catch {
-      result.errors.push('Invalid JSON album list. Use an array of objects with "Album Name" and "Year".');
+      result.errors.push('Invalid JSON album list. Use an array of objects with "Album Name".');
       return result;
     }
     const spans = onEntry ? musicArraySpans(text) : [];
@@ -44,14 +39,19 @@ function parseAlbumList(text, onEntry) {
         const start = text.indexOf('{', span[0]), end = text.lastIndexOf('}', span[1] - 1);
         span = start >= span[0] && end >= start && end < span[1] ? [start, end + 1] : null;
       }
-      add(entry?.['Album Name'], entry?.Year, 'JSON item ' + (i + 1), span);
+      const name = entry?.['Album Name'];
+      if (typeof name !== 'string' || !name.trim()) {
+        result.errors.push('JSON item ' + (i + 1) + ' needs an "Album Name".');
+        return;
+      }
+      const parts = [name, entry['Album Artist'] ?? entry.Artist, entry.Year];
+      add(parts.filter(value => typeof value === 'string' || typeof value === 'number')
+        .map(value => String(value).trim()).filter(Boolean).join(', '), span);
     });
     return result;
   }
 
-  // Read the year at the end so punctuation within the album name stays intact.
-  const delimited = /^(.*?)[,|;\t]\s*(?:"((?:19|20)\d{2})"|((?:19|20)\d{2}))$/;
-  const parenthesized = /^(.*?)\s*\(\s*((?:19|20)\d{2})\s*\)$/;
+  // A line is one search. Only split the old grouped "Title (Year), Title (Year)" format.
   let nextLine = 0;
   for (const [i, raw] of lines.entries()) {
     const offset = nextLine;
@@ -59,17 +59,13 @@ function parseAlbumList(text, onEntry) {
     const line = raw.trim().replace(/^#{1,6}\s+/, '')
       .replace(/^(\*\*|__)(.+)\1\.?$/, '$2').trim();
     if (!line) continue;
-    const quotedRow = /^"(?:[^"]|"")*"\s*[,|;\t]/.test(line);
-    const entries = quotedRow ? [line] : line
-      .replace(/(\(\s*(?:19|20)\d{2}\s*\))[.,]\s*$/, '$1')
-      .split(/(?<=\(\s*(?:19|20)\d{2}\s*\))\s*,\s*/);
+    const grouped = !line.startsWith('"') && /\(\s*(?:19|20)\d{2}\s*\)\s*,.+\(\s*(?:19|20)\d{2}\s*\)[.,]?$/.test(line);
+    const entries = grouped ? line.replace(/[.,]$/, '').split(/(?<=\(\s*(?:19|20)\d{2}\s*\))\s*,\s*/) : [line];
     let cursor = 0;
     for (const entry of entries) {
-      const match = entry.match(delimited) || entry.match(parenthesized);
-      const title = match?.[1].trim().replace(/^"(.*)"$/, '$1').replace(/""/g, '"');
       const start = original[i].indexOf(entry, cursor);
       cursor = start + entry.length;
-      add(title, match?.[2] ?? match?.[3], 'Line ' + (i + 1), start >= 0 ? [offset + start, offset + cursor] : null);
+      add(entry, start >= 0 ? [offset + start, offset + cursor] : null);
     }
   }
   return result;

@@ -28,12 +28,38 @@ const albumPage = (() => {
     } catch { return ''; }
   }
 
-  function titleKey(value) {
+  function baseTitle(value) {
     // Remove edition labels only when they are complete suffixes. Keep sequels and subtitles.
-    let title = String(value || '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().trim();
+    let title = String(value || '').trim();
     const suffix = /(?:\s*[([]\s*(?:(?:(?:original|hindi|bollywood)\s+)*(?:(?:motion picture|film|movie)\s+)?sound\s*track|hindi|(?:19|20)\d{2})\s*[)\]]|(?:\s*[-–—:]\s*|\s+(?=original\s))(?:(?:original|hindi|bollywood)\s+)*(?:(?:motion picture|film|movie)\s+)?sound\s*track)\s*$/i;
     while (suffix.test(title)) title = title.replace(suffix, '').trim();
-    return title.replace(/&/g, 'and').replace(/[^\p{L}\p{N}]/gu, '');
+    return title;
+  }
+
+  function titleKey(value) {
+    return baseTitle(String(value || '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase())
+      .replace(/&/g, 'and').replace(/[^\p{L}\p{N}]/gu, '');
+  }
+
+  // Normalize only for comparing Amazon's results. The search URL uses the original query.
+  const words = text => text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+  function queryMatch(query, title, metadata) {
+    const wanted = words(query), name = words(baseTitle(title)) || words(title);
+    if (!wanted || !name) return null;
+    if (wanted === name) return {exact: true};
+    const available = new Set(words(title + ' ' + metadata).split(' '));
+    if (wanted.split(' ').every(word => available.has(word))) return {coversQuery: true};
+    // The search card may omit the artist or date. Check the album page before deciding.
+    return (' ' + wanted + ' ').includes(' ' + name + ' ') ? {partial: true} : null;
+  }
+
+  function metadataText(el) {
+    return [el.innerText || el.textContent, el.getAttribute('secondary-text'), el.getAttribute('tertiary-text')].filter(Boolean).join('\n');
+  }
+
+  function searchMetadata(el) {
+    return [el.getAttribute('primary-text'), el.getAttribute('aria-label'), metadataText(el)]
+      .filter(Boolean).join('\n').split('\n').filter(line => !/©|℗|copyright/i.test(line)).join('\n');
   }
 
   function displayTitles(el) {
@@ -69,19 +95,23 @@ const albumPage = (() => {
     return el;
   }
 
-  function matchesOnPage(doc, title, candidates, widgetOnly) {
+  function matchesOnPage(doc, row, candidates, widgetOnly) {
     for (const el of searchLinks(doc)) {
       if (widgetOnly && !el.closest(albumWidget)) continue;
       const url = linkUrl(el);
       if (!url) continue;
       const card = matchingCard(el, url);
       const labels = [...displayTitles(el), ...displayTitles(card)];
-      const label = labels.find(value => hasTitle([value], title));
+      const metadata = row.query ? searchMetadata(card) : '';
+      const label = labels.find(value => row.query
+        ? queryMatch(row.query, value, metadata)
+        : hasTitle([value], row.title));
       if (!label) continue;
       const previous = candidates.get(url);
       const years = new Set([...(previous?.years || []), ...yearsInHeader(card)]);
       for (const m of label.matchAll(/[([]\s*((?:19|20)\d{2})\s*[)\]]/g)) years.add(Number(m[1]));
       candidates.set(url, { url, actualTitle: label, years: [...years],
+        metadata: (previous?.metadata || '').length > metadata.length ? previous.metadata : metadata,
         explicitSingle: /(?:^|[\n•·|])\s*single\s*(?=$|[\n•·|])/i.test(card.innerText || '') });
     }
   }
@@ -93,7 +123,7 @@ const albumPage = (() => {
     for (const d of [scope, ...all(scope, dateFields)].filter(el => el.matches(dateFields))) {
       findYears(d.getAttribute('datetime') || d.getAttribute('content') || d.textContent);
     }
-    const text = [scope.innerText || scope.textContent, scope.getAttribute('secondary-text'), scope.getAttribute('tertiary-text')].filter(Boolean).join('\n');
+    const text = metadataText(scope);
     for (const line of text.split(/\n/)) {
       if (/©|℗|copyright/i.test(line)) continue;
       for (const token of line.split(/[•·|]/).map(s => s.trim())) {
@@ -106,13 +136,14 @@ const albumPage = (() => {
     return [...years];
   }
 
-  function readAlbum(doc, title, address) {
+  function readAlbum(doc, {title, query}, item) {
     const root = main(doc);
     const selector = 'h1,[role="heading"][aria-level="1"],[data-testid$="AlbumHeader_Title"],[data-testid$="AlbumDetailHeader_Title"],music-detail-header[headline]';
     const heading = root.querySelector('[data-testid$="PageHeaderMetadata_Headline"]') ||
       all(root, selector).find(el => doc !== document || shown(el));
     const name = heading?.getAttribute('headline') || (heading?.innerText || heading?.textContent || '').trim();
-    const matching = name && titleKey(name) === titleKey(title);
+    const matching = name && (query || titleKey(name) === titleKey(title));
+    const metadata = [];
     const years = new Set();
     let explicitSingle = false;
     if (matching) {
@@ -125,6 +156,7 @@ const albumPage = (() => {
         if (block.querySelector(boundary)) {
           for (const child of block.children) if (!readHeaderBlock(child)) return false;
         } else {
+          if (query) metadata.push(searchMetadata(block));
           yearsInHeader(block).forEach(y => years.add(y));
           explicitSingle ||= /(?:^|[\n•·|])\s*single\s*(?=$|[\n•·|])/i.test(block.innerText || block.textContent || '');
         }
@@ -147,9 +179,11 @@ const albumPage = (() => {
       if (!data || typeof data !== 'object') return;
       if (data['@graph']) inspect(data['@graph']);
       const types = [].concat(data['@type'] || []);
-      if (!types.some(t => /(?:^|\/)MusicAlbum$/.test(t)) || titleKey(data.name) !== titleKey(title)) return;
-      if (data.url && albumUrl(data.url) !== albumUrl(address)) return;
+      if (!types.some(t => /(?:^|\/)MusicAlbum$/.test(t)) || !data.name) return;
+      if ((!query || name) && titleKey(data.name) !== titleKey(query ? name : title)) return;
+      if (data.url && albumUrl(data.url) !== albumUrl(item.url)) return;
       schemaName = String(data.name);
+      if (query) for (const artist of [].concat(data.byArtist || [])) metadata.push(artist?.name || artist);
       const y = String(data.datePublished || '').match(/^((?:19|20)\d{2})(?:\D|$)/);
       if (y) years.add(Number(y[1]));
     }
@@ -162,11 +196,21 @@ const albumPage = (() => {
       if (release) years.add(Number(release[1]));
     }
     const actual = name || schemaName;
-    const exact = Boolean(actual && titleKey(actual) === titleKey(title));
+    const exact = Boolean(!query && actual && titleKey(actual) === titleKey(title));
     // A bracketed year in the album title is edition metadata. A leading year such as
     // "1942: A Love Story" is part of the name and never establishes the release year.
-    if (exact) {
+    if (exact || query) {
       for (const m of actual.matchAll(/[([]\s*((?:19|20)\d{2})\s*[)\]]/g)) years.add(Number(m[1]));
+    }
+    if (query) {
+      // Do not carry credits from a search card onto a different album after a redirect.
+      const cardTitle = words(baseTitle(actual));
+      if (cardTitle && (' ' + words(item.metadata || item.actualTitle || '') + ' ').includes(' ' + cardTitle + ' ')) {
+        if (item.metadata) metadata.push(item.metadata);
+        if (!years.size) for (const year of item.years) years.add(year);
+      }
+      const match = queryMatch(query, actual, [...metadata, ...years].join(' '));
+      return {actualTitle: actual, years: [...years], explicitSingle, ...match};
     }
     return { actualTitle: actual, exact, years: [...years], explicitSingle };
   }
@@ -198,8 +242,8 @@ const albumPage = (() => {
   function namesQuery(el, query) {
     const label = clean(el.textContent);
     const match = label.match(/\bfor\s+(.+)$/);
-    if (match) return unquote(match[1]) === query;
-    return /\bfor$/.test(label) && unquote(el.nextElementSibling?.textContent) === query;
+    const value = match ? match[1] : /\bfor$/.test(label) && el.nextElementSibling?.textContent;
+    return clean(value) === query || unquote(value) === query;
   }
   function queryPage(query) {
     if (!searchPath(query)) return null;
@@ -257,13 +301,15 @@ const albumPage = (() => {
     return u.pathname.replace(/\/$/, '') === path();
   }
 
-  function tilesFor(title, widgetOnly) {
+  function tilesFor(row, widgetOnly) {
     const controls = unlinkedAlbumControls(document).filter(el =>
-      (!widgetOnly || el.closest(albumWidget)) && hasTitle(displayTitles(el), title));
+      (!widgetOnly || el.closest(albumWidget)) && (row.query
+        ? displayTitles(el).some(label => queryMatch(row.query, label, searchMetadata(el)))
+        : hasTitle(displayTitles(el), row.title)));
     return controls.filter(el => !controls.some(other => other !== el && el.contains(other)));
   }
 
-  async function search(query, title, check) {
+  async function search(query, row, check) {
     let signature, since, clicked;
     let issue = 'The player did not identify results for this query.';
     const ready = await waitFor(() => {
@@ -313,28 +359,32 @@ const albumPage = (() => {
     await pause(150);
     for (let i = 0; i < 9; i++) {
       check();
-      matchesOnPage(document, title, items, ready.widgetOnly);
+      matchesOnPage(document, row, items, ready.widgetOnly);
       // Capture a currently rendered href-less tile before it scrolls out of view.
-      tiles = tilesFor(title, ready.widgetOnly).length;
+      tiles = tilesFor(row, ready.widgetOnly).length;
       if (tiles || !scroller || i === 8) break;
       const previous = scroller.scrollTop;
       scroller.scrollTop += Math.max(300, Math.floor(scroller.clientHeight * .85));
       if (scroller.scrollTop <= previous + 1) break;
       await pause(350);
     }
-    return {items: [...items.values()], tiles, widgetOnly: ready.widgetOnly};
+    const tile = row.query && tiles === 1 ? tilesFor(row, ready.widgetOnly)[0] : null;
+    return {items: [...items.values()], tiles, widgetOnly: ready.widgetOnly, tileMetadata: tile ? searchMetadata(tile) : ''};
   }
 
-  async function detail(item, title, check) {
-    const read = () => readAlbum(document, title, item.url);
+  async function detail(item, row, check) {
+    const read = () => readAlbum(document, row, item);
     await waitFor(() => read().actualTitle, 15000, 'The album page did not show an album title.', check);
     let data = read();
-    if (data.exact && !data.years.length) {
+    if (row.query && data.partial) {
+      try { data = await waitFor(() => { const d = read(); return !d.partial && d; }, 3000, 'Album details unavailable.', check); }
+      catch { check(); data = read(); }
+    } else if (!row.query && data.exact && !data.years.length) {
       try { data = await waitFor(() => { const d = read(); return d.years.length && d; }, 5000, 'Release year unavailable.', check); }
       catch { check(); data = read(); }
     }
     // A year printed on a matching card is useful when the full album header omits it.
-    if (data.exact && !data.years.length && !/^(?:19|20)\d{2}$/.test(title)) data.years = item.years;
+    if (!row.query && data.exact && !data.years.length && !/^(?:19|20)\d{2}$/.test(row.title)) data.years = item.years;
     return {...data, explicitSingle: item.explicitSingle || data.explicitSingle,
       soundtrack: /\boriginal\s+(?:(?:motion\s+picture|film|movie)\s+)?sound\s*track\b/i.test(data.actualTitle + ' ' + item.actualTitle), url: item.url};
   }

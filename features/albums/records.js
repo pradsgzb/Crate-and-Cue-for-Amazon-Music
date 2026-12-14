@@ -3,8 +3,14 @@
 const albumRecords = (() => {
   const unresolved = ['error', 'no match', 'review'];
 
-  function key(title, year) {
-    return JSON.stringify([title.normalize('NFKC').trim().replace(/\s+/gu, ' ').toLowerCase(), Number(year)]);
+  // Existing checkpoints and history use a separate title and year.
+  function input(row) {
+    return row.query ? {query: row.query} : {title: row.title, year: row.year};
+  }
+
+  function key(row) {
+    const text = (row.query || row.title).normalize('NFKC').trim().replace(/\s+/gu, ' ').toLowerCase();
+    return JSON.stringify([text, row.query ? null : Number(row.year)]);
   }
 
   function failed(row, outcome = 'all') {
@@ -12,6 +18,7 @@ const albumRecords = (() => {
   }
 
   function label(row) {
+    if (row.query) return row.query;
     return row.title && row.year ? row.title.trim().replace(/\s+/gu, ' ') + ' (' + row.year + ')' : '';
   }
 
@@ -23,5 +30,5 @@ const albumRecords = (() => {
     return [...new Set(lines)];
   }
 
-  return {key, failed, label, matchedLines};
+  return {input, key, failed, label, matchedLines};
 })();

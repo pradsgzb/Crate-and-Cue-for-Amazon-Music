@@ -3,7 +3,7 @@ Crate & Cue for Amazon Music 0.0.0.2
 
 Repository: crate-and-cue
 
-Open the extension on music.amazon.in or music.amazon.com. Choose Album URLs to collect soundtrack links or Playlist creator to import songs into a named public playlist. Switch views using the two tabs at the top. Switching views preserves your input and any running operation.
+Open the extension on music.amazon.in or music.amazon.com. Choose Album URLs to collect album links or Playlist creator to import songs into a named public playlist. Switch views using the two tabs at the top. Switching views preserves your input and any running operation.
 
 Install or update in Chrome
 1. For a first install, extract the full ZIP into a folder. Open chrome://extensions, enable Developer mode, choose Load unpacked, and select the folder containing manifest.json.
@@ -16,20 +16,20 @@ Drag the title bar toward the left, right or bottom edge of the Amazon Music tab
 Drag a pane's dotted grip onto the upper or lower half of another pane to place it above or below that pane in its column. Click the grip for Move up, Move down, Dock left and Dock right. Wide workspaces display two columns with a draggable divider. Narrow workspaces stack the columns. The divider also supports the Left and Right arrow keys. Layouts are saved on each marketplace. Choose Reset layout in the docking dropdown to restore the original pane order, sizes and right-side dock.
 
 Progress and logs
-Each feature displays a progress bar, percentage and processed count. During a lookup, the input highlights the active album or song and scrolls it into view. The original input is editable again when the operation ends. If an album run resumes with a different draft, the highlighted view uses the saved run's album names and years. For playlists, the processed count includes duplicate, invalid and already-present entries as they are identified. Final playlist verification is reported separately.
+Each feature displays a progress bar, percentage and processed count. During a lookup, the input highlights the active album or song and scrolls it into view. The original input is editable again when the operation ends. If an album run resumes with a different draft, the highlighted view uses the saved run's search text. For playlists, the processed count includes duplicate, invalid and already-present entries as they are identified. Final playlist verification is reported separately.
 
 New events appear at the bottom of each log. Scroll up to read earlier events. Scroll back to the bottom to follow new activity again. Clear log removes the displayed history from that run's saved log. New events continue to appear during an active run. Clearing keeps the input, results, counts and retry information.
 
 Album URLs
-A fresh panel has an empty Matched album URLs field. Editing the input for your next list also clears the displayed results. Paste your albums and click Start new list. Choose Formats beside the input for a quick format guide. The extension searches one album at a time in the current tab. For each title it tries these queries, stopping at a verified match.
+Paste one search per line into Album search text, then click Start new list. Each line goes to Amazon Music's Albums search as written. A title alone works. You can add an artist, a year or other search terms in any order. For example, the first line below runs one search, including the comma.
 
-1. Album name Original Motion Picture Soundtrack year
-2. Album name year
-3. Album name
+Thanda Thanda Pani, Baba Sehgal
+Devdas, 2002
+Made in India
 
-The collector checks the title and release year, prefers an explicitly labeled original soundtrack among equally dated matches, and excludes singles. Tied editions go into the log for review. On the album search page, the collector can read album cards and tiles even when Amazon omits the Albums button. The collector advances when Amazon explicitly reports an empty result, or when the current search has loaded other result types and offers no Albums filter. If search results fail to render, the collector retries the page once and then tries the next query in order. If any search remained unreadable and the lookup ends without a verified match or tie, the row is recorded as an error. Catalog spelling, edition dates and the cards loaded in Amazon's Albums view affect the results.
+The collector checks the album titles and details shown by Amazon Music. It prefers an exact title, then looks for a single album whose title and details cover the search terms. It excludes explicit singles and flags ties and partial matches for review. If Amazon does not load the search page, the collector retries the same search once. A run saved before this update keeps its original title and year checks when resumed. Start a new list to use the new search behavior.
 
-Matched album URLs shows one line per match in input order, including during a run. Each line contains the URL followed by the album name and year, for example:
+A fresh panel has an empty Matched album URLs field. Editing the input clears the displayed results. Each match appears in input order with the original search text, for example
   https://music.amazon.in/albums/B07568LHWF — Patanga (1949)
 Copy list copies the displayed format. Choose URLs only for a plain list of unique links. The completion message in the console includes the labels. The existing amazonAlbumUrlText console command still returns plain URLs.
 
@@ -37,50 +37,26 @@ Copy log includes the attempted queries, candidate URLs, years and outcomes. Pau
 
 Use View saved results to recover the last list's results and log without running any searches. If the current extension has no saved list, the button can recover matched links from the older collector on that marketplace. Start new list asks before replacing a saved run. India and US each keep their own saved list.
 
-Failed albums appears when a row finishes without a verified URL. All unresolved includes Errors (the lookup failed), No match (no edition verified) and Needs review (ambiguous edition or year). Select an outcome to see its titles and years. Copy list exports that selection in a format you can paste into a new list. In a finished run, Retry listed rechecks exactly those rows. Open View saved results first when returning to a previous run. Matches, other outcomes, input order and the earlier log are preserved. Pause and Resume also work during a retry.
+Failed albums appears when a row finishes without a verified URL. All unresolved includes Errors (the lookup failed), No match (no matching album found) and Needs review (partial or ambiguous match). Select an outcome to see its search text. Copy list exports that selection in a format you can paste into a new list. In a finished run, Retry listed rechecks exactly those rows. Open View saved results first when returning to a previous run. Matches, other outcomes, input order and the earlier log are preserved. Pause and Resume also work during a retry.
 
-To skip repeat lookups, select Skip previously processed albums before Start new list. The checkbox starts off and remembers your choice on that marketplace. When enabled, the collector reuses the latest completed outcome for each matching title and year, including previous failures. Your new report includes the reused results in input order. A list made entirely of previously processed albums finishes without a search. Retry listed always performs a fresh lookup. Clear the checkbox to search every entry in a new list again.
+To skip repeat lookups, select Skip previously processed albums before Start new list. The checkbox starts off and remembers your choice on that marketplace. When enabled, the collector reuses the latest completed outcome for each matching search, including previous failures. Your new report includes the reused results in input order. A list made entirely of previously processed albums finishes without a search. Retry listed always performs a fresh lookup. Clear the checkbox to search every entry in a new list again.
 
-The extension keeps completed outcomes when you replace a list or retry it. On upgrade, history starts with the list still saved in this browser profile. Lists replaced before this update cannot be recovered from the extension. Pending rows supply no history. Title matching ignores case and extra whitespace and keeps punctuation and release years distinct. India and US maintain separate histories.
+The extension keeps completed outcomes when you replace a list or retry it. On upgrade, history starts with the list still saved in this browser profile. Lists replaced before this update cannot be recovered from the extension. Pending rows supply no history. Repeat detection ignores case and extra whitespace and keeps punctuation distinct. New searches are stored separately from older title and year pairs. India and US maintain separate histories.
 
 Album input formats
-Paste any one of the following examples into "Album names and years". Use a four-digit film year from 1900 through 2099. For plain text or spreadsheet rows, omit column headers.
+Enter one search per line. Commas, semicolons, pipes and tabs within a line stay in the search. Blank lines and duplicate searches are skipped. Choose Formats beside the input for a reminder.
 
-1. JSON array
-Use the keys "Album Name" and "Year". The year can be a string or a number. The collector also accepts a trailing comma after the last object.
-
-[
-  {"Album Name": "Aap Ki Kasam", "Year": "1974"},
-  {"Album Name": "Aar Paar", "Year": 1954},
-  {"Album Name": "Aarzoo", "Year": "1965"}
-]
-
-2. Comma-separated rows
-
-Aap Ki Kasam, 1974
-Monica, O My Darling, 2022
-"Monica, O My Darling", 2022
-
-3. Pipe-separated rows
-
-Aap Ki Kasam | 1974
-Aar Paar | 1954
-
-4. Semicolon-separated rows
-Spaces around the separator are optional.
-
-Aap Ki Kasam; 1974
-Aar Paar;1954
-Aarzoo;  1965
-
-5. Title (Year) lists
-Paste one entry per line or several separated by commas. Markdown heading and bold markers around a line are accepted.
+Grouped lists of the form Title (Year), Title (Year) still work. The following line runs three searches. Markdown heading and bold markers are removed.
 
 ## **Doctor (1941), Basant (1942), Kismet (1943).**
 
-**Awaara (1951), Albela (1951), Devdas (1955).**
+For JSON arrays, supply "Album Name" in each object. Optional "Album Artist" (or "Artist") and "Year" values are appended to the search with commas. A trailing comma after the last object is accepted.
 
-You can also paste two tab-separated columns directly from a spreadsheet. The collector keeps the input order, skips repeated title/year pairs, and searches remakes such as Devdas (1955) and Devdas (2002) separately. If an entry is invalid, the panel displays the error before starting the run.
+[
+  {"Album Name": "Thanda Thanda Pani", "Artist": "Baba Sehgal"},
+  {"Album Name": "Aap Ki Kasam", "Year": 1974},
+  {"Album Name": "Made in India"}
+]
 
 Playlist creator
 Use Playlist Text in the signed-in English desktop player. For text input, choose whether the first nonblank row contains the album / playlist name. If it does, that row names the destination and the songs start below it. Otherwise enter the destination in the required Album / playlist name box. Expand Preview to check the song count, credits, years and destination before importing.

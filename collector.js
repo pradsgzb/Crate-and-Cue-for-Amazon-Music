@@ -109,14 +109,14 @@ function mountAlbumCollector(root) {
     if (starting) return;
     const parsed = parseAlbumList(text);
     if (parsed.errors.length) throw Error(parsed.errors.join('\n'));
-    if (!parsed.rows.length) throw Error('Paste at least one album name and year.');
+    if (!parsed.rows.length) throw Error('Enter at least one album search.');
     starting = true;
     try {
       accept(await rpc('get'));
       if (owner === 'other' || (owner === 'here' && job?.active)) throw Error('There is already a run in progress.');
       if (job && !confirm('Replace the saved list and its detailed log? Completed album outcomes will be kept for future searches.')) return;
       selectRun(await rpc('start', {...revision(), rows: parsed.rows, skipProcessed}));
-      if (parsed.duplicates) log(job, 'Skipped ' + parsed.duplicates + ' duplicate title/year entries.');
+      if (parsed.duplicates) log(job, 'Skipped ' + parsed.duplicates + (parsed.duplicates === 1 ? ' duplicate search.' : ' duplicate searches.'));
       sessionStorage.removeItem(navKey);
       launch();
     } finally { starting = false; }
@@ -170,9 +170,11 @@ function mountAlbumCollector(root) {
 
   async function lookup(j, row, check) {
     const cache = j.cache;
-    const prefix = '[' + (j.position + 1) + '/' + j.rows.length + '] ' + row.title + ' (' + row.year + ')';
+    const prefix = '[' + (j.position + 1) + '/' + j.rows.length + '] ' + albumRecords.label(row);
     const record = message => log(j, prefix + ' — ' + message);
-    const queries = [row.title + ' Original Motion Picture Soundtrack ' + row.year, row.title + ' ' + row.year, row.title];
+    // Keep the original query sequence only for saved title/year checkpoints.
+    const queries = row.query ? [row.query] :
+      [row.title + ' Original Motion Picture Soundtrack ' + row.year, row.title + ' ' + row.year, row.title];
     const candidates = new Map();
     const attempted = [];
     const failedQueries = [];
@@ -202,10 +204,10 @@ function mountAlbumCollector(root) {
       let address = cache.openingTile === key && albumPage.albumUrl(location.href);
       if (!address) {
         await navigate(j, albumPage.searchUrl(query), check);
-        let tile = albumPage.tilesFor(row.title, batch.widgetOnly)[0];
+        let tile = albumPage.tilesFor(row, batch.widgetOnly)[0];
         if (!tile) {
-          await albumPage.search(query, row.title, check);
-          tile = albumPage.tilesFor(row.title, batch.widgetOnly)[0];
+          await albumPage.search(query, row, check);
+          tile = albumPage.tilesFor(row, batch.widgetOnly)[0];
         }
         if (!tile || tile.closest('[target="_blank" i]')) throw Error('The matching tile did not expose a same-tab album link.');
         cache.openingTile = key;
@@ -215,7 +217,8 @@ function mountAlbumCollector(root) {
         tile.click();
         address = await albumPage.waitFor(() => albumPage.albumUrl(location.href), 5000, 'The album tile did not open.', check);
       }
-      if (!batch.items.some(item => item.url === address)) batch.items.push({url: address, actualTitle: row.title, years: [], explicitSingle: false});
+      if (!batch.items.some(item => item.url === address)) batch.items.push({url: address, actualTitle: row.title || '',
+        metadata: batch.tileMetadata, years: [], explicitSingle: false});
       batch.tiles = 0;
       delete cache.openingTile;
       await save(j, check);
@@ -227,12 +230,12 @@ function mountAlbumCollector(root) {
       const key = 'search ' + query;
       if (!cache['announced ' + key]) {
         cache['announced ' + key] = true;
-        record('Search ' + (index + 1) + '/3: ' + query);
+        record('Search ' + (index + 1) + '/' + queries.length + ': ' + query);
         await save(j, check);
       }
       let batch;
       try {
-        batch = await readOnce(key, albumPage.searchUrl(query), () => albumPage.search(query, row.title, check));
+        batch = await readOnce(key, albumPage.searchUrl(query), () => albumPage.search(query, row, check));
       } catch (e) {
         check();
         if (!(e instanceof albumPage.SearchReadError)) throw e;
@@ -254,7 +257,7 @@ function mountAlbumCollector(root) {
           record('Checking edition ' + item.url);
           await save(j, check);
         }
-        const edition = await readOnce(key, item.url, () => albumPage.detail(item, row.title, check));
+        const edition = await readOnce(key, item.url, () => albumPage.detail(item, row, check));
         candidates.set(item.url, edition);
         if (!cache['logged ' + key]) {
           cache['logged ' + key] = true;
@@ -264,24 +267,33 @@ function mountAlbumCollector(root) {
         }
       }
       const list = [...candidates.values()];
-      const verified = list.filter(c => c.exact && !c.explicitSingle && c.years.length === 1 && c.years[0] === row.year);
-      const soundtracks = verified.filter(c => c.soundtrack);
-      const best = soundtracks.length ? soundtracks : verified;
+      const albums = list.filter(c => !c.explicitSingle);
+      let best;
+      if (row.query) {
+        const exact = albums.filter(c => c.exact);
+        best = exact.length ? exact : albums.filter(c => c.coversQuery);
+      } else {
+        const verified = albums.filter(c => c.exact && c.years.length === 1 && c.years[0] === row.year);
+        const soundtracks = verified.filter(c => c.soundtrack);
+        best = soundtracks.length ? soundtracks : verified;
+      }
       if (batch.tiles > 1 || best.length > 1) return {status: 'review', detail: 'Multiple possible album editions. Check the candidates in the log.', candidates: list, queries: attempted, failedQueries};
       if (best.length === 1) return {status: 'matched', url: best[0].url, candidates: list, queries: attempted, failedQueries};
+      if (row.query && albums.some(c => c.partial)) return {status: 'review', candidates: list, queries: attempted,
+        detail: 'Only part of the search text could be verified. Check the candidates in the log.'};
       if (!cache['miss ' + key]) {
         cache['miss ' + key] = true;
         record(batch.otherTypesOnly ? 'Amazon returned other result types and offered no Albums filter.' :
-          'No verified title/year match in these results.');
+          'No matching album in these results.');
         await save(j, check);
       }
     }
     const list = [...candidates.values()];
     if (failedQueries.length) return {status: 'error', candidates: list, queries: attempted, failedQueries,
-      detail: failedQueries.length + ' of 3 searches could not be read. No verified match.'};
-    const unresolved = list.some(c => c.exact && !c.explicitSingle && c.years.length !== 1);
+      detail: row.query ? 'The search results could not be read.' : failedQueries.length + ' of 3 searches could not be read. No verified match.'};
+    const unresolved = !row.query && list.some(c => c.exact && !c.explicitSingle && c.years.length !== 1);
     return {status: unresolved ? 'review' : 'no match', candidates: list, queries: attempted,
-      detail: unresolved ? 'Release year could not be verified.' : 'No matching album in the three searches.'};
+      detail: unresolved ? 'Release year could not be verified.' : 'No matching album found.'};
   }
 
   async function run(j, check) {
@@ -304,7 +316,7 @@ function mountAlbumCollector(root) {
       j.position++;
       j.cache = {};
       sessionStorage.removeItem(navKey);
-      log(j, '[' + j.position + '/' + j.rows.length + '] ' + row.title + ' (' + row.year + ') — ' + row.status + ' ' + (row.url || row.detail));
+      log(j, '[' + j.position + '/' + j.rows.length + '] ' + albumRecords.label(row) + ' — ' + row.status + ' ' + (row.url || row.detail));
       await save(j, check);
     }
     check();

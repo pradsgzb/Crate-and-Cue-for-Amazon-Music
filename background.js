@@ -4,7 +4,7 @@ importScripts('features/albums/records.js');
 const markets = ['https://music.amazon.in', 'https://music.amazon.com'];
 const storageKey = origin => 'collector.4.' + origin;
 const ownerKey = origin => 'owner.' + origin;
-const historyKey = (origin, row) => 'collector.history.1.' + origin + '.' + albumRecords.key(row.title, row.year);
+const historyKey = (origin, row) => 'collector.history.1.' + origin + '.' + albumRecords.key(row);
 let operations = Promise.resolve();
 
 function inOrder(fn) {
@@ -48,7 +48,7 @@ async function handlePlaylist(msg, sender, origin) {
 function archiveResults(origin, rows) {
   const entries = {};
   for (const row of rows) {
-    if (!row.title || !row.year || !(albumRecords.failed(row) || (row.status === 'matched' && row.url))) continue;
+    if (!albumRecords.label(row) || !(albumRecords.failed(row) || (row.status === 'matched' && row.url))) continue;
     const result = {status: row.status};
     if (row.url && row.status === 'matched') result.url = row.url;
     if (row.detail) result.detail = row.detail;
@@ -62,12 +62,13 @@ async function newAlbumRun(msg, origin, archived) {
   const history = msg.skipProcessed === true
     ? {...await chrome.storage.local.get(msg.rows.map(row => historyKey(origin, row))), ...archived}
     : {};
-  const rows = msg.rows.map(({title, year}) => {
-    const previous = history[historyKey(origin, {title, year})];
-    return previous ? {title, year, ...previous, reused: true} : {title, year, status: 'pending'};
+  const rows = msg.rows.map(row => {
+    const previous = history[historyKey(origin, row)];
+    const input = albumRecords.input(row);
+    return previous ? {...input, ...previous, reused: true} : {...input, status: 'pending'};
   });
   const reused = rows.filter(row => row.reused).length;
-  const message = 'Started ' + rows.length + ' albums.' + (msg.skipProcessed === true
+  const message = 'Started ' + rows.length + (rows.length === 1 ? ' album.' : ' albums.') + (msg.skipProcessed === true
     ? ' Reused ' + reused + ' previous results. Queued ' + (rows.length - reused) + ' searches.' : '');
   const logs = [new Date().toLocaleTimeString() + '  ' + message];
   for (const row of rows.filter(row => row.reused)) {
@@ -115,7 +116,7 @@ async function handle(msg, tabId, origin) {
       if (first === -1) throw Error('There are no failed albums in this selection.');
       const count = job.rows.filter(retry).length;
       job.rows = job.rows.map(row => retry(row)
-        ? {title: row.title, year: row.year, status: 'pending'} : row);
+        ? {...albumRecords.input(row), status: 'pending'} : row);
       job.position = first;
       job.cache = {};
       message = 'Retrying ' + count + ' failed album' + (count === 1 ? '.' : 's.');
