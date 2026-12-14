@@ -1304,9 +1304,9 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress, t
 
   function creationWasSubmitted() {
     try {
-      if (sessionStorage.getItem(pendingKey)) return true;
+      if (cueSession.getItem(pendingKey)) return true;
       // Recover the previous importer's interrupted Save before its log is replaced.
-      const line = sessionStorage.getItem('amazonMusic.import.latest')?.split('\n')[1];
+      const line = cueSession.getItem('amazonMusic.import.latest')?.split('\n')[1];
       if (!line) return false;
       const previous = JSON.parse(line);
       return norm(previous.playlist) === norm(name) && previous.visibility === 'Public selected at creation' &&
@@ -1317,8 +1317,8 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress, t
   function markSavePending(pending) {
     savePending = pending;
     try {
-      if (pending) sessionStorage.setItem(pendingKey, '1');
-      else sessionStorage.removeItem(pendingKey);
+      if (pending) cueSession.setItem(pendingKey, '1');
+      else cueSession.removeItem(pendingKey);
     } catch { /* The in-memory marker still protects this run. */ }
   }
 
@@ -1470,7 +1470,7 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress, t
     playlist: name, url: targetUrl, visibility: 'unverified', visibilityChecks: [],
     destinationChecks: [], complete: false, playlistScans: [], missingSongs: null, songs: rows, error: null
   };
-  const diagnostics = createPlaylistDiagnostics({report, rows, name, onProgress, draftId});
+  const diagnostics = createPlaylistDiagnostics({report, rows, name, onProgress, draftId, sessionStorage:cueSession});
   const seenInputs = new Map();
   const requestedIds = new Set();
   const eligible = [];
@@ -1560,11 +1560,7 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress, t
     report.missingSongs = missing.map(({ songName, artistName, year }) => ({ songName, artistName, year }));
     if (savePending && !targetUrl) {
       report.scanWarning = 'The saved playlist page is still being indexed. Each addition requires its exact name in the picker.';
-      console.info(report.scanWarning);
-    } else {
-      console.info('Missing from the initial playlist scan: ' + missing.length + ' of ' + eligible.length + ' unique requests.');
     }
-    if (missing.length) console.table(report.missingSongs);
 
     return missing;
   }
@@ -1751,9 +1747,7 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress, t
             ? await findTarget(true) : null);
         if (url) await bindTarget(url, 'during import');
       }
-      console.info('[' + (i + 1) + '/' + missing.length + '] ' + playlistInput.label(row));
       await runSong(row);
-      console.info('[Amazon Music] ' + row.index + ' | ' + row.status + ' | ' + row.songName);
       active = null;
       diagnostics.current(null);
     }
@@ -1787,12 +1781,5 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress, t
       diagnostics.finish();
     }
   }
-  console.table(rows.map(({ songName, artistName, selected, status, detail }) => ({
-    songName, artistName, selectedTitle: selected?.title, selectedArtist: selected?.artist, status, detail
-  })));
-  if (report.error) console.warn(report.error);
-  if (report.failures.length) console.table(report.failures);
-  console.info('Requested recordings verified: ' + report.summary.verified + ' of ' +
-    (rows.length - report.summary.duplicateInputs) + '. Playlist visibility: ' + report.visibility + '.', report);
   return report;
 }

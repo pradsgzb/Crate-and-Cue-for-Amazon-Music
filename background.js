@@ -1,7 +1,11 @@
 'use strict';
 importScripts('features/albums/records.js');
+importScripts('core/config.js');
+importScripts('providers/registry.js');
+importScripts('providers/apple.js');
+importScripts('core/worker.js');
 
-const markets = ['https://music.amazon.in', 'https://music.amazon.com'];
+const markets = cueSources.definitions.find(source => source.id === 'amazon').origins;
 const storageKey = origin => 'collector.4.' + origin;
 const ownerKey = origin => 'owner.' + origin;
 const historyKey = (origin, row) => 'collector.history.1.' + origin + '.' + albumRecords.key(row);
@@ -143,9 +147,20 @@ async function handle(msg, tabId, origin) {
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
-  if (sender.tab?.id == null || !sender.url || sender.frameId !== 0 || !['collector', 'playlist'].includes(msg?.channel)) return;
+  if (sender.tab?.id == null || !sender.url || sender.frameId !== 0) return;
+  const source = cueSources.detect(sender.url);
+  if (!source) return;
   const origin = new URL(sender.url).origin;
-  if (!markets.includes(origin)) return;
+  if (msg?.channel === 'workspace') {
+    const work = msg.op === 'lookup' ? appleCatalog.lookup(msg, sender) :
+      msg.op === 'guide' ? chrome.runtime.openOptionsPage() :
+      msg.op === 'connect' && typeof cueConnect !== 'undefined' ? cueConnect.stage(msg, sender) :
+      inOrder(() => cueWorker.handle(msg,sender.tab.id,origin));
+    work.then(value => reply({value}), err => reply({error:err.message}));
+    return true;
+  }
+  if (!['collector', 'playlist'].includes(msg?.channel)) return;
+  if (!cueConfig.amazonTools || !markets.includes(origin)) return;
   inOrder(() => msg.channel === 'playlist' ? handlePlaylist(msg, sender, origin) : handle(msg, sender.tab.id, origin)).then(
     value => reply({value}), err => reply({error: err.message})
   );
@@ -154,6 +169,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 
 chrome.tabs.onRemoved.addListener(tabId => {
   inOrder(async () => {
+    await cueWorker.cleanup(tabId);
     const stored = await chrome.storage.session.get(markets.flatMap(origin => [ownerKey(origin), playlistKey(origin)]));
     const keys = Object.keys(stored).filter(k => stored[k] === tabId || stored[k]?.tabId === tabId);
     if (keys.length) await chrome.storage.session.remove(keys);
@@ -162,16 +178,17 @@ chrome.tabs.onRemoved.addListener(tabId => {
 
 chrome.action.onClicked.addListener(async tab => {
   if (tab.id == null) return;
-  if (markets.some(m => tab.url?.startsWith(m + '/'))) {
-    try {
-      await chrome.tabs.sendMessage(tab.id, {op: 'showPanel'}, {frameId: 0});
-      await chrome.action.setBadgeText({tabId: tab.id, text: ''});
-      return;
-    } catch {
-      await chrome.action.setTitle({tabId: tab.id, title: 'Refresh this Amazon Music tab once, then click the extension icon.'});
-    }
-  } else {
-    await chrome.action.setTitle({tabId: tab.id, title: 'Open music.amazon.in or music.amazon.com, then click here.'});
+  if (!cueSources.detect(tab.url)) {
+    await chrome.runtime.openOptionsPage();
+    return;
   }
-  await chrome.action.setBadgeText({tabId: tab.id, text: '!'});
+  try {
+    const reply = await chrome.tabs.sendMessage(tab.id, {op:'showPanel'}, {frameId:0});
+    if (!reply?.open) throw Error('Panel unavailable');
+    await chrome.action.setBadgeText({tabId:tab.id, text:''});
+    await chrome.action.setTitle({tabId:tab.id, title:'Open Crate & Cue'});
+  } catch {
+    await chrome.action.setTitle({tabId:tab.id, title:'Refresh this music tab once, then click the extension again.'});
+    await chrome.action.setBadgeText({tabId:tab.id, text:'!'});
+  }
 });

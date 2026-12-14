@@ -1,0 +1,43 @@
+NAME
+Crate & Cue – Album Finder & Playlist Builder
+
+SUMMARY
+Find album links and build local playlists from text on Amazon Music, Spotify, Apple Music, YouTube Music and JioSaavn.
+
+CATEGORY
+Entertainment
+
+DEFAULT LANGUAGE
+English
+
+DETAILED DESCRIPTION
+
+Turn a list of songs or albums into a collection of links you can open again. Crate & Cue keeps your place while you search, compare editions and save the recordings you want.
+
+Paste one search per line. A title is enough. Add an artist, a year or both when you want a specific recording. “Thanda Thanda Pani, Baba Sehgal” stays together as one search.
+
+HOW IT WORKS
+
+1. Open Amazon Music (India or US), Spotify, Apple Music, YouTube Music or JioSaavn in Chrome.
+2. Click Crate & Cue and choose Album URLs or Playlist builder.
+3. Paste your list and build a queue. Start with full links if you already have them.
+4. Search the selected row in the player. Open a result and save the current page, or paste a full share link.
+5. Copy clean links, export a CSV or save a local HTML playlist that opens songs in the player.
+
+BUILT FOR LONG LISTS
+
+• Skip duplicates and keep the original order.
+• See which links are saved, skipped or still pending.
+• Find a release in the Apple catalog on request.
+• Move the panel, resize it, minimize it or dock it to the left, right or bottom.
+• Pick up where you left off as you browse the same player tab.
+
+YOUR MUSIC, YOUR CHOICES
+
+You choose each recording. The playlist is a local collection of links. To add songs to your streaming account, use the player’s own playlist menu. Availability depends on your region, account and the service. The extension does not download audio.
+
+The panel uses the supported site address to choose its controls and theme. Drafts and links stay in Chrome during your tab session. A search sends that row to the selected player. Optional Apple catalog requests go to Apple. Export your work before closing the tab.
+
+No advertising or analytics. Support on PayPal is optional and unlocks no extra features.
+
+Crate & Cue is an independent extension. The named music services do not sponsor or endorse it.

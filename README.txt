@@ -1,19 +1,62 @@
-Crate & Cue for Amazon Music 0.0.0.2
-====================================
+Crate & Cue 1.0.0
+=================
 
-Repository: crate-and-cue
+Crate & Cue turns music lists into links and local playlists in a desktop Chrome panel.
+Supported web players are Amazon Music India and US, Spotify, Apple Music, YouTube Music and JioSaavn.
 
-Open the extension on music.amazon.in or music.amazon.com. Choose Album URLs to collect album links or Playlist creator to import songs into a named public playlist. Switch views using the two tabs at the top. Switching views preserves your input and any running operation.
+Choose a package
+----------------
+The source folder and Full ZIP include the original Amazon collector and public playlist importer.
+The Store ZIP uses guided album and track selection on every service. It omits Amazon automation.
+The listing, permission explanations and public privacy notice in the launch kit describe the Store ZIP only.
+Both ZIPs omit OAuth account connections by default. Optional publisher builds are described in ARCHITECTURE.md.
+Install only one variant in a given browser profile.
 
-Install or update in Chrome
-1. For a first install, extract the full ZIP into a folder. Open chrome://extensions, enable Developer mode, choose Load unpacked, and select the folder containing manifest.json.
-2. To update an unpacked installation, extract the full package or changed-files patch into the existing extension folder. Preserve the subfolders. Click Reload on the extension card, then refresh each open Amazon Music tab.
-3. Click Crate & Cue for Amazon Music in the Extensions menu or pin its toolbar icon. Use × to hide the workspace and the toolbar icon to reopen it.
+Install or update
+-----------------
+For an unpacked install, extract a complete ZIP and select the folder containing manifest.json at
+chrome://extensions with Developer mode enabled. For the changed-files ZIP, extract into the existing
+source folder and keep the subfolders. Click Reload on the extension card, then refresh the player.
+Export important old drafts before updating. The old page-owned drafts, console report and playlist logs
+are no longer used. Existing extension-owned Amazon checkpoints remain available in the Full build.
+The prior version may have left copies of drafts in the site's storage. Removing site data clears those
+copies and can sign you out of that player.
 
-Workspace layout
-Drag the title bar toward the left, right or bottom edge of the Amazon Music tab. Release when the docking preview appears. The docking dropdown in the header offers the same positions. Drag the workspace's inner edge to resize, or focus the edge and use the arrow keys.
+Open the toolbar action or press Alt+Shift+M. On other pages the action opens the player launcher.
+Chrome may reserve the shortcut. Change it in chrome://extensions/shortcuts if needed.
+
+Guided search and playlists
+---------------------------
+1. Open Album URLs or Playlist builder. On Amazon in the Full build, use Link queue for guided tracks.
+2. Enter one search or full link from the current player per line. Keep commas within each search.
+   Search examples include Thanda Thanda Pani, Baba Sehgal and Devdas, 2002.
+3. Build the queue. Click Search player to open a native search in this tab. Open the exact album
+   or track, then select Save current page. A full link can also be pasted or dropped into Save link.
+   Use Copy search if a player redirects the search or changes its URL format.
+4. Apple Music can ask Apple's public catalog for a short list. Each lookup requires your click.
+5. Skip an entry or select it again to return to it. Edit list and rebuild to retain identical rows.
+6. Copy links, export the full queue as CSV or save selected links to a local HTML file. The HTML file
+   works as a list of links. Following a link requires the corresponding music service and internet.
+   To create a playlist in your account in guided mode, use the player's own Add to playlist controls.
+
+Session queues are specific to a player origin and tab. Export before closing the tab, restarting Chrome
+or updating the extension. Use Data & help to remove local data and open the privacy overview.
+Support on PayPal opens only on request. Payment is voluntary and unlocks no features.
+
+Window controls
+---------------
+Drag the title to move freely. Drop within 28 pixels of the left, right or bottom edge to dock.
+The position menu also offers Float, Dock left, Dock right, Bottom and Reset layout. Drag the corner
+of a floating window or the inner edge of a docked one. Focus the title or handle and use arrow keys.
+Hold Shift for larger steps. The minus button minimizes the panel without stopping work. Restore it
+with the square button or the extension shortcut. The close button hides it.
 
 Drag a pane's dotted grip onto the upper or lower half of another pane to place it above or below that pane in its column. Click the grip for Move up, Move down, Dock left and Dock right. Wide workspaces display two columns with a draggable divider. Narrow workspaces stack the columns. The divider also supports the Left and Right arrow keys. Layouts are saved on each marketplace. Choose Reset layout in the docking dropdown to restore the original pane order, sizes and right-side dock.
+
+Full build · Amazon Music tools
+-------------------------------
+Use these existing page-driven tools only where permitted. They depend on the signed-in English
+desktop player and can change account data. Retest them after site changes.
 
 Progress and logs
 Each feature displays a progress bar, percentage and processed count. During a lookup, the input highlights the active album or song and scrolls it into view. The original input is editable again when the operation ends. If an album run resumes with a different draft, the highlighted view uses the saved run's search text. For playlists, the processed count includes duplicate, invalid and already-present entries as they are identified. Final playlist verification is reported separately.
@@ -31,7 +74,7 @@ The collector checks the album titles and details shown by Amazon Music. It pref
 
 A fresh panel has an empty Matched album URLs field. Editing the input clears the displayed results. Each match appears in input order with the original search text, for example
   https://music.amazon.in/albums/B07568LHWF — Patanga (1949)
-Copy list copies the displayed format. Choose URLs only for a plain list of unique links. The completion message in the console includes the labels. The existing amazonAlbumUrlText console command still returns plain URLs.
+Copy list copies the displayed format. Choose URLs only for a plain list of unique links. Use the panel to copy results. This version no longer exposes the report to page scripts.
 
 Copy log includes the attempted queries, candidate URLs, years and outcomes. Pause saves the current album. Resume continues an unfinished list on the same marketplace in the same browser profile. Keep the collector tab open while it works.
 
@@ -93,7 +136,7 @@ Existing playlist JSON uses albumName for the destination and songs for the reco
   ]
 }
 
-Click Import as public playlist when you want to create the playlist or update an existing one. The importer selects Public on creation and can make a matching private playlist public. It opens one verification tab. Keep that tab and the original tab open. If two playlists have the same name, open the intended playlist in the original tab before starting. If the playlist picker still cannot distinguish them, use a unique name.
+Click Import as public playlist and confirm the destination and public visibility. Stop import prevents further actions without undoing earlier changes. The importer selects Public on creation and can make a matching private playlist public. It opens one verification tab. Keep that tab and the original tab open. If two playlists have the same name, open the intended playlist in the original tab before starting. If the playlist picker still cannot distinguish them, use a unique name.
 
 The importer scans the destination, skips recognized recordings and duplicate input, and searches for missing songs. With text, it matches the track title and any supplied artist. For a title alone, Amazon's result order breaks ties. A year in the input prioritizes results with that release year and excludes visibly conflicting dates. If Amazon omits the release year, a year-qualified search can select a single best title/credit match. The log marks its year as unlisted. Tied unlisted recordings stay unresolved. The original JSON title-and-artist workflow retains its first-song-result behavior. Each log identifies the selected recording and distinguishes submission from verified playlist membership.
 
@@ -104,29 +147,21 @@ The same entries are underlined in red in Playlist Text. Hover over an underline
 Copy log exports the full displayed log. View last import log recovers the latest log saved in the original tab after a refresh and restores highlights when the draft matches. For completed logs saved before failure highlighting was introduced, this button builds the closing list from the recorded statuses and available details. If the draft has changed, the log remains available. To continue an interrupted import without a final report, submit the same input with the same destination and text format. Each marketplace runs one collection or import at a time.
 
 Development and troubleshooting
-This is a Manifest V3 extension built from local JavaScript files. Load the extracted folder directly. The content scripts run in Chrome's isolated world, and console-results.js is the page-console adapter. Account changes are initiated only from the Playlist creator view.
-
-manifest.json                      Permissions, toolbar action and ordered content scripts
-background.js                      Service worker, album checkpoints and marketplace ownership
-app.js                             Feature registry, startup and toolbar message handling
-panel.js                           Shared dock, keyboard navigation, resizing and clipboard
-ui/docking.js, ui/activity.js      Dock positions, pane placement, highlights, progress and log scrolling
-features/albums/input.js, view.js   Album parsing and display
-collector.js, album-page.js         Sequential lookup and Amazon album-page reading
-features/playlists/input.js         Text and JSON parsing, input validation and source ranges
-features/playlists/view.js          Playlist preview, destination naming, import action and progress
-features/playlists/importer.js      Supplied v4.7 importer adapted for explicit invocation
-features/playlists/diagnostics.js   Per-song reports and import log checkpoints
-features/playlists/failures.js      Failure reasons, saved-log recovery and retry drafts
-
-To add a view, define a mount(root) function, list its script before app.js in manifest.json, and register its id, label and mount function in app.js. The mount function can return an onOpen hook. The shell handles navigation, visibility and resizing.
-
-Run the included regression tests from the extension folder with Node.js 20 or later.
+-------------------------------
+Node.js 20+ runs the dependency-free tests from this source folder.
   node --test
 
-For browser debugging, open the Amazon Music tab's DevTools, expand Sources > Content scripts and select Crate & Cue for Amazon Music. For ownership or storage errors, use the service worker inspection link on the extension's chrome://extensions card. After editing files, reload the extension and refresh the player tab.
+Build with Python 3.9 or later from the source folder.
+  python scripts/package.py --guided-amazon --output dist/Crate-and-Cue-Store.zip
+  python scripts/package.py --output dist/Crate-and-Cue-Full.zip
 
-The default page-console context also supports these commands.
-  copy(window.amazonAlbumUrlText)   Copy links from the selected album run
-  window.amazonAlbumReport         Inspect its rows and candidate editions
-  copy(amazonMusicImportLog())     Copy the latest playlist import log in this tab
+The packager includes only the runtime files used by your chosen variant. Keep tests, the launch kit,
+development files and OAuth credentials out of the upload. See ARCHITECTURE.md for provider changes,
+account integration setup and release checks.
+
+Optional browser checks use Python Playwright and intercepted fixtures. From the source directory,
+run these commands with a separate extraction of each ZIP.
+  python -m pip install playwright
+  python -m playwright install chromium
+  python tests/player-smoke.py PATH_TO_EXTRACTED_BUILD
+For a local Chromium binary, set CHROMIUM_PATH to its absolute path.

@@ -1,6 +1,6 @@
 'use strict';
 
-function createPlaylistDiagnostics({report, rows, name, onProgress, draftId}) {
+function createPlaylistDiagnostics({report, rows, name, onProgress, draftId, sessionStorage = globalThis.sessionStorage}) {
   const key = 'amazonMusic.import.latest';
   const run = { version: '4.7', extensionVersion: chrome.runtime.getManifest().version, run: Date.now().toString(36), started: new Date().toISOString(), phase: 'setup' };
   const events = [], seen = new Map();
@@ -85,8 +85,6 @@ function createPlaylistDiagnostics({report, rows, name, onProgress, draftId}) {
     run.finished = new Date().toISOString();
     report.failures = playlistFailures.collect(rows, report);
     phase(report.complete ? 'complete' : 'incomplete');
-    console.info(text());
-    console.info('Use Copy log in Playlist creator.');
   }
   checkpoint('Opened import for ' + name);
   return { phase, current, stage, fail, checkpoint, finish };

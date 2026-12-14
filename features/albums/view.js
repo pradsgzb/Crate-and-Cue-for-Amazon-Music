@@ -72,10 +72,10 @@ function makeAlbumView(root, actions, onDraftChange) {
   };
   const draft = 'amazonMusic.albumCollector.panel4.draft';
   const skipKey = 'amazonMusic.albumCollector.skipProcessed';
-  el('skipProcessed').checked = localStorage.getItem(skipKey) === 'true';
-  el('skipProcessed').onchange = () => localStorage.setItem(skipKey, String(el('skipProcessed').checked));
-  el('albums').value = localStorage.getItem(draft) || '';
-  el('albums').oninput = () => { localStorage.setItem(draft, el('albums').value); message(''); onDraftChange(); };
+  el('skipProcessed').checked = cuePrefs.getItem(skipKey) === 'true';
+  el('skipProcessed').onchange = () => cuePrefs.setItem(skipKey, String(el('skipProcessed').checked));
+  el('albums').value = cuePrefs.getItem(draft) || '';
+  el('albums').oninput = () => { cuePrefs.setItem(draft, el('albums').value); message(''); onDraftChange(); };
   const handlers = {...actions, start: () => actions.start(el('albums').value, el('skipProcessed').checked),
     retryFailed: () => actions.retryFailed(el('outcome').value)};
   for (const [id, fn] of Object.entries(handlers)) {
@@ -113,9 +113,9 @@ function makeAlbumView(root, actions, onDraftChange) {
   }
   for (const [id, update] of [['matchFormat', showMatches], ['outcome', showFailures]]) {
     const select = el(id), key = 'amazonMusic.albumCollector.' + id;
-    const previous = sessionStorage.getItem(key);
+    const previous = cueSession.getItem(key);
     if ([...select.options].some(option => option.value === previous)) select.value = previous;
-    select.onchange = () => { sessionStorage.setItem(key, select.value); update(); };
+    select.onchange = () => { cueSession.setItem(key, select.value); update(); };
   }
   return {message, render(saved, owner, display, reviewing) {
     const rows = display?.rows || [];

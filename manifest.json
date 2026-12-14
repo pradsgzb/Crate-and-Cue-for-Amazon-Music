@@ -1,14 +1,14 @@
 {
   "manifest_version": 3,
-  "name": "Crate & Cue for Amazon Music",
-  "version": "0.0.0.2",
-  "description": "Collect soundtrack album URLs and import songs into public playlists on Amazon Music India and US.",
+  "name": "Crate & Cue – Album Finder & Playlist Builder",
+  "version": "1.0.0",
+  "description": "Find album links and build local playlists from text on Amazon Music, Spotify, Apple Music, YouTube Music and JioSaavn.",
   "permissions": [
     "storage",
     "activeTab"
   ],
   "action": {
-    "default_title": "Open Crate & Cue for Amazon Music",
+    "default_title": "Open Crate & Cue",
     "default_icon": {
       "16": "icons/album-16.png",
       "32": "icons/album-32.png"
@@ -21,23 +21,26 @@
     {
       "matches": [
         "https://music.amazon.in/*",
-        "https://music.amazon.com/*"
+        "https://music.amazon.com/*",
+        "https://open.spotify.com/*",
+        "https://music.apple.com/*",
+        "https://music.youtube.com/*",
+        "https://www.jiosaavn.com/*",
+        "https://jiosaavn.com/*"
       ],
       "js": [
+        "core/config.js",
+        "providers/registry.js",
+        "core/storage.js",
+        "ui/theme.js",
         "ui/activity.js",
         "ui/docking.js",
         "panel.js",
         "features/albums/records.js",
         "features/albums/input.js",
-        "album-page.js",
-        "features/albums/view.js",
-        "collector.js",
         "features/playlists/input.js",
-        "features/playlists/failures.js",
-        "features/playlists/diagnostics.js",
-        "features/playlists/importer.js",
-        "features/playlists/view.js",
-        "app.js"
+        "features/guide/model.js",
+        "features/guide/view.js"
       ],
       "run_at": "document_idle"
     },
@@ -47,17 +50,52 @@
         "https://music.amazon.com/*"
       ],
       "js": [
-        "console-results.js"
+        "album-page.js",
+        "features/albums/view.js",
+        "collector.js",
+        "features/playlists/failures.js",
+        "features/playlists/diagnostics.js",
+        "features/playlists/importer.js",
+        "features/playlists/view.js"
       ],
-      "world": "MAIN",
-      "run_at": "document_start"
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://music.amazon.in/*",
+        "https://music.amazon.com/*",
+        "https://open.spotify.com/*",
+        "https://music.apple.com/*",
+        "https://music.youtube.com/*",
+        "https://www.jiosaavn.com/*",
+        "https://jiosaavn.com/*"
+      ],
+      "js": [
+        "app.js"
+      ],
+      "run_at": "document_idle"
     }
   ],
-  "minimum_chrome_version": "111",
+  "minimum_chrome_version": "120",
   "icons": {
     "16": "icons/album-16.png",
     "32": "icons/album-32.png",
     "48": "icons/album-48.png",
     "128": "icons/album-128.png"
+  },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Alt+Shift+M"
+      },
+      "description": "Open Crate & Cue on this music player"
+    }
+  },
+  "host_permissions": [
+    "https://itunes.apple.com/*"
+  ],
+  "options_ui": {
+    "page": "guide.html",
+    "open_in_tab": true
   }
 }

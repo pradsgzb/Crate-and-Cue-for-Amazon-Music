@@ -6,14 +6,15 @@ function parseAlbumList(text, onEntry) {
 
   function add(query, span) {
     const row = {query};
-    const key = albumRecords.key(row);
+    // Preserve opaque ID casing. The guide deduplicates canonical URLs after validation.
+    const key = /^https:\/\//i.test(query) ? query : albumRecords.key(row);
     if (seen.has(key)) {
       result.duplicates++;
       return;
     }
     seen.add(key);
     result.rows.push(row);
-    if (span) onEntry?.(key, span);
+    if (span) onEntry?.(albumRecords.key(row), span);
   }
 
   // Rich-text copies can include Markdown hard breaks and encoded leading spaces.

@@ -13,9 +13,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
 
 function load({job = null, oldRows = []} = {}) {
   const state = {display: null, reviewing: false, messages: [], requests: []};
-  const output = {};
   const env = {
-    document: {createElement: () => output, documentElement: {append() {}}},
     localStorage: {getItem: key => key.endsWith('.v3') ? JSON.stringify(oldRows) : null},
     chrome: {
       storage: {onChanged: {addListener() {}}},
@@ -35,7 +33,7 @@ function load({job = null, oldRows = []} = {}) {
     }
   };
   state.panel = runInNewContext(controller + '\nmountAlbumCollector({});', env);
-  state.output = () => JSON.parse(output.textContent);
+  state.output = () => structuredClone(state.display?.rows || []);
   return state;
 }
 

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Crate &amp; Cue · Music workspace</title><link rel="stylesheet" href="guide.css">
+</head>
+<body><main>
+  <header><img src="icons/album-48.png" alt=""> Crate &amp; Cue <small>Music workspace</small></header>
+  <section class="hero">
+    <div class="sleeve" aria-hidden="true"><i></i></div>
+    <div class="intro"><p class="overline">Quick start</p><h1>Where do you listen?</h1>
+      <p>Choose a web player, then click the extension icon or press <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>M</kbd> to open the panel.</p></div>
+  </section>
+  <nav id="players" aria-label="Open a music player"></nav>
+  <p class="muted">If the shortcut is already in use, choose another in Chrome’s extension shortcuts.</p>
+  <h2>From a list to a listening queue</h2>
+  <ol class="steps">
+    <li><b>Paste one entry per line.</b> Use a title, artist and year in any combination, or paste full album or song links from this player. Shortened share links must be opened first.</li>
+    <li><b>Build the queue.</b> Search the current row, then open the album or song in this tab and choose Save current page. You can also paste or drop the link. On Apple Music, you can ask the Apple catalog for suggestions.</li>
+    <li><b>Keep your list.</b> Copy saved links or export a CSV or a local HTML playlist. For an account playlist, add each song with the player’s own menu. Saving a link alone never adds it to your account.</li>
+  </ol>
+  <div id="amazon" hidden><h2>Amazon Music tools</h2><p>Album URLs searches in this tab. Pause before browsing elsewhere. Playlist creator can create a public playlist or make an existing playlist public. Review the name and visibility before proceeding. Keep both tabs open during import. Stop prevents further actions but cannot undo changes.</p></div>
+  <div id="connected" hidden><h2>Connected playlists</h2><p>When a supported account connection is enabled, name your playlist and save all track links. Review the list, authorize the account and confirm creation of a private playlist. Check for a partial playlist before retrying an interrupted request.</p></div>
+  <h2>Make room for the player</h2>
+  <p>Drag the title to float, or release it at the left, right or bottom edge to dock. Use the minus button to minimize. Focus the title or a resize handle and use the arrow keys to move or resize. Reset layout restores the right dock.</p>
+  <details id="privacy"><summary>Privacy and data controls</summary>
+    <p>Crate &amp; Cue uses Chrome storage. Saved queues, drafts, logs and layout preferences are kept locally. Search text goes to the service you choose. Apple catalog lookups send the selected row and storefront to Apple. The publisher receives no song lists, analytics or payment details through this extension.</p>
+    <p id="amazon-data" hidden>On Amazon, the album collector reads result cards and album headers. The playlist importer reads the visible player and library, uses the signed-in session and sends the requested changes to Amazon after confirmation. Album history stays in Chrome until cleared or the extension is removed.</p>
+    <p id="account-data" hidden>Optional account connections use the provider’s sign-in and API. The name and selected IDs go to the provider on confirmation. The review draft is stored temporarily in Chrome. You can revoke access through your provider.</p>
+    <p>Use Data &amp; help → Clear local data in the player to clear this site’s saved settings and history and this tab’s drafts. Close other player tabs to discard their session copies. Exported files, the player’s history and account playlists are separate. Remove them in their own apps.</p>
+    <p>PayPal opens only if you click Support. Contributions are optional. PayPal handles payment under its own privacy policy. No features depend on a payment.</p>
+  </details>
+  <footer><a id="support" target="_blank" rel="noreferrer noopener">Support on PayPal</a> · Independent extension. No affiliation with the music services.</footer>
+</main>
+<script src="core/config.js"></script><script src="providers/registry.js"></script><script src="guide.js"></script>
+</body></html>

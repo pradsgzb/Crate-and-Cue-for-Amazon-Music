@@ -23,6 +23,7 @@ function mountPlaylistCreator(root) {
       <p class="hint" id="public-note">Import creates a public playlist or makes the named playlist public. Keep the player and verification tabs open.</p>
       <div class="actions">
         <button class="primary" id="import" aria-describedby="public-note">Import as public playlist</button>
+        <button id="stop-import" hidden>Stop import</button>
         <a id="destination" target="_blank" rel="noopener" hidden>Open playlist</a>
       </div>
       <div class="status-line"><div id="import-status" class="status" role="status">Ready</div></div>
@@ -39,12 +40,12 @@ function mountPlaylistCreator(root) {
   const field = el('playlist-json'), logArea = el('import-log'), start = el('import');
   const message = value => { el('import-message').textContent = value; };
   const draftKey = 'amazonMusic.tools.playlistDraft';
-  field.value = sessionStorage.getItem(draftKey) || '';
+  field.value = cueSession.getItem(draftKey) || '';
   const first = el('first-name'), nameField = el('playlist-name'), mode = el('text-mode');
   const preview = el('playlist-preview');
-  let firstChoice = sessionStorage.getItem(draftKey + '.first'), parsed, parseError, json;
-  nameField.value = sessionStorage.getItem(draftKey + '.name') || '';
-  mode.value = sessionStorage.getItem(draftKey + '.mode') === 'titles' ? 'titles' : 'rows';
+  let firstChoice = cueSession.getItem(draftKey + '.first'), parsed, parseError, json;
+  nameField.value = cueSession.getItem(draftKey + '.name') || '';
+  mode.value = cueSession.getItem(draftKey + '.mode') === 'titles' ? 'titles' : 'rows';
   function previewRows() {
     const list = preview.querySelector('ol');
     list.replaceChildren();
@@ -90,9 +91,9 @@ function mountPlaylistCreator(root) {
     const retry = playlistFailures.retryText(input, review, json);
     if (!json) {
       firstChoice = 'false'; nameField.value = input.albumName; mode.value = 'rows';
-      sessionStorage.setItem(draftKey + '.first', firstChoice);
-      sessionStorage.setItem(draftKey + '.name', nameField.value);
-      sessionStorage.setItem(draftKey + '.mode', mode.value);
+      cueSession.setItem(draftKey + '.first', firstChoice);
+      cueSession.setItem(draftKey + '.name', nameField.value);
+      cueSession.setItem(draftKey + '.mode', mode.value);
     }
     field.value = retry;
     field.dispatchEvent(new Event('input'));
@@ -121,11 +122,11 @@ function mountPlaylistCreator(root) {
   }
   field.oninput = () => {
     update();
-    try { sessionStorage.setItem(draftKey, field.value); } catch { /* An oversized draft still works in this tab. */ }
+    try { cueSession.setItem(draftKey, field.value); } catch { /* An oversized draft still works in this tab. */ }
   };
-  nameField.oninput = () => { sessionStorage.setItem(draftKey + '.name', nameField.value); update(); };
-  first.onchange = () => { firstChoice = String(first.checked); sessionStorage.setItem(draftKey + '.first', firstChoice); update(); };
-  mode.onchange = () => { sessionStorage.setItem(draftKey + '.mode', mode.value); update(); };
+  nameField.oninput = () => { cueSession.setItem(draftKey + '.name', nameField.value); update(); };
+  first.onchange = () => { firstChoice = String(first.checked); cueSession.setItem(draftKey + '.first', firstChoice); update(); };
+  mode.onchange = () => { cueSession.setItem(draftKey + '.mode', mode.value); update(); };
   preview.ontoggle = previewRows;
   update();
   let token = null, abort = null, clearCurrent = null;
@@ -149,15 +150,15 @@ function mountPlaylistCreator(root) {
   el('copy-import').onclick = () => copyMusicText(logArea, message);
   el('clear-import').onclick = () => {
     if (clearCurrent) clearCurrent();
-    else { sessionStorage.removeItem('amazonMusic.import.latest'); showLog('', ''); }
+    else { cueSession.removeItem('amazonMusic.import.latest'); showLog('', ''); }
     message('Import log cleared.');
   };
   el('last-import').onclick = async () => {
-    const saved = sessionStorage.getItem('amazonMusic.import.latest');
+    const saved = cueSession.getItem('amazonMusic.import.latest');
     if (saved) {
       const {log, info, issues} = playlistFailures.readLog(saved);
       if (log !== saved) {
-        try { sessionStorage.setItem('amazonMusic.import.latest', log); } catch { /* The panel has the formatted log. */ }
+        try { cueSession.setItem('amazonMusic.import.latest', log); } catch { /* The panel has the formatted log. */ }
       }
       clearReview();
       showLog(log, info?.run || 'saved');
@@ -182,6 +183,13 @@ function mountPlaylistCreator(root) {
     if (m?.op === 'playlistAlive') reply({alive: Boolean(token && token === m.token && !abort?.signal.aborted)});
   });
   window.addEventListener('pagehide', () => abort?.abort());
+  const stop = el('stop-import');
+  stop.onclick = () => {
+    if (abort && confirm('Stop after the current action? Songs already added will remain on Amazon Music.')) {
+      stop.disabled = true;
+      abort.abort(new Error('Stopped by you. Check the playlist before retrying.'));
+    }
+  };
   start.onclick = async () => {
     if (token) return;
     message('');
@@ -193,6 +201,7 @@ function mountPlaylistCreator(root) {
       if (!first.checked) nameField.focus();
       return;
     }
+    if (!confirm('Import ' + input.songs.length + ' song(s) into “' + input.albumName + '” on Amazon Music? If this playlist already exists, it may become public. Anyone could see it.')) return;
     // Reserve the same-origin verification tab during the button's user gesture.
     const verifier = window.open('about:blank', '_blank');
     if (!verifier) { message('Allow one verification tab for Amazon Music, then import again.'); return; }
@@ -200,6 +209,7 @@ function mountPlaylistCreator(root) {
     const source = field.value;
     verifier.name = 'amazonMusicVerifier-' + token;
     abort = new AbortController();
+    stop.hidden = false; stop.disabled = false;
     el('import-status').parentElement.dataset.active = 'true';
     start.disabled = true; field.readOnly = true; el('last-import').disabled = true;
     first.disabled = mode.disabled = nameField.disabled = true;
@@ -232,7 +242,7 @@ function mountPlaylistCreator(root) {
       }
       // An unused blank tab can be closed. Leave a navigated playlist available to inspect.
       try { if (!verifier.closed && verifier.location.href === 'about:blank') verifier.close(); } catch { /* Sign-in can change origin. */ }
-      token = null; abort = null; clearCurrent = null;
+      stop.hidden = true; token = null; abort = null; clearCurrent = null;
       if (!review) highlight('', null);
       el('import-status').parentElement.dataset.active = 'false';
       start.disabled = false; field.readOnly = false; el('last-import').disabled = false;

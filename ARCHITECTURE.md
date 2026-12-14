@@ -1,0 +1,68 @@
+# Crate & Cue 1.0.0
+
+## Boundaries
+
+The Chrome action determines whether to open the player panel or the extension guide. A list of exact HTTPS origins selects the adapter. The panel opens inside a closed shadow root in Chrome's isolated content-script world. A closed root reduces accidental access and CSS collisions. It is not a security boundary against the host page. Never ask users to enter passwords or tokens in the panel.
+
+| Component | Responsibility |
+| --- | --- |
+| `providers/registry.js` | Host matching, canonical album and track links, search routes, typography, accents and per-player instructions. |
+| `core/storage.js` and `core/worker.js` | Mirror selected preferences and per-tab session values. The worker takes the origin and tab ID from Chrome. Writes are serialized. Navigation waits for a checkpoint. |
+| `features/guide/` | Prepare, deduplicate, select and resume rows. Copy URLs, export spreadsheet-safe CSV and create a script-free HTML link list. No access to a player's private APIs. |
+| `providers/apple.js` | On a user's click, request up to eight album or song suggestions from the Apple Search API. Restrict caller, type and hostname. Discard artwork and previews. |
+| `panel.js`, `ui/theme.js`, `ui/docking.js` | One panel with a service-specific palette, the player's computed font family and local fallbacks, keyboard movement, free positioning, snapping, minimize and restorable panes. |
+| `collector.js`, `album-page.js`, `features/albums/` | Full build's Amazon album resolver, candidate review and saved jobs. The free-text parser and labels are also used by guided queues. |
+| `features/playlists/` | Shared input parser and Full build's Amazon-specific destination, visibility, matching, verification, diagnostics and retry logic. |
+| `connected/` | Optional publisher builds. The worker stages validated same-service track links. An extension page reviews them and handles provider authorization and writes. Tokens never go to a content script. |
+| `scripts/package.py` | Builds an allowlisted ZIP. Excludes tests, documentation, development utilities and unconfigured account integrations. |
+
+## Adding a source
+
+1. Add a definition to the registry with a unique ID, exact host list, player name, accent, tint, font stack, playlist guidance and search and read functions. Return a canonical HTTPS link only for the requested media type. Reject login pages, redirects, short links and unrelated domains.
+2. Add its explicit HTTPS origins to the shared and startup content script groups in manifest.json. Leave the Amazon script group unchanged. Add a test fixture in tests/providers.test.cjs. Run the manifest parity test and the rest of the suite.
+3. The guide lists the first host automatically. Use a separate extension-worker module for catalog lookups. Allowlist the sender, operation and destination. Treat every result as untrusted data. Never embed service credentials or send login cookies.
+4. Keep account changes in a separate, opt-in provider flow with a review step, a clear visibility choice, a stop action and a partial-completion report. Review vendor terms and change store disclosures before adding any new data path.
+
+## Build profiles
+
+| Output | Account writes | Required setup |
+| --- | --- | --- |
+| Store | None. The user saves links and makes changes in the player. | Build with `--guided-amazon`. Use the supplied Store listing and privacy notice. |
+| Full | Amazon only, after a public visibility warning. | Default source build. Validate with an authorized test account. Review Amazon permissions before distribution. |
+| Connected | Optional Spotify or YouTube private playlist creation from selected track links. | Separate publisher registration, production approval, revised disclosures, authorization tests and a new build. |
+
+Chrome's tab-specific session area contains draft text and progress. The worker removes those keys when a tab closes. Chrome clears session storage on extension reload and browser restart. Persistent extension storage holds layout settings and, for Amazon automation, album drafts, jobs and history. Clearing data acts on the current origin and this tab. Older copies left in the music website's own storage are not silently imported. Different marketplaces and different player tabs stay separate.
+
+## Optional account connections
+
+The public build works without OAuth. Client IDs below are public application identifiers. Never add client secrets, Apple signing keys or bearer tokens to the repository, ZIP or store listing. Keep the final extension ID stable. For an unpacked OAuth test, use the publisher dashboard's public extension key to match the registered ID.
+
+### Spotify
+
+Register an approved app with the exact redirect URI `https://EXTENSION_ID.chromiumapp.org/spotify`. Use the callback returned by the extension's identity API. The client uses Authorization Code with PKCE, checks state and redirect, and requests only `playlist-modify-private`. Tokens stay in review-page memory. The client creates a new private playlist and sends track URIs in ordered batches of at most 100. It does not query private libraries or play audio.
+
+### YouTube
+
+Enable the YouTube Data API in a Google Cloud project. Register a Chrome extension OAuth client for the release ID. Review the consent screen and verification requirements for `youtube.force-ssl`. The signed-in Chrome account can differ from the visible music player account. The review page uses Chrome Identity, creates a private YouTube playlist, then inserts one video ID at a time. Music eligibility in YouTube Music is determined by YouTube. Check the account, grant revocation, quota and partial failure behavior before release.
+
+### Build command
+
+Supply either flag independently or both. Replace the variable names with registered public client IDs. The script adds the appropriate domains, identity permission, optional provider code and Google OAuth manifest entry only in these builds.
+
+```sh
+python scripts/package.py --guided-amazon --spotify-client SPOTIFY_CLIENT_ID --youtube-client GOOGLE_CHROME_CLIENT_ID --output dist/connected.zip
+```
+
+Save a link for every track and supply a playlist name. Review the ordered URLs in a separate extension tab, connect and explicitly confirm private creation. Review records expire after ten minutes and are consumed when opened. Unopened expired records are swept on the next review or when Chrome clears session storage. The client stops on authorization, visibility, quota, timeout or network errors. A failed write is never retried automatically. Inspect any partial playlist before starting another run.
+
+Before any connected rollout, publish a separate privacy policy covering OAuth data, account deletion and revocation, provider terms and the scope of writes. Confirm the provider permits your specific product and donation model. Complete the relevant production and brand reviews. Include verified account flows in reviewer instructions. The provided Store notice covers only the guided profile.
+
+## Other services
+
+Apple account writes require MusicKit authorization and developer-token infrastructure. The public version offers user-selected catalog lookup and direct player links. Do not embed an Apple private key or import remote MusicKit JavaScript into an extension page. Use an approved external authorization architecture before adding account writes. JioSaavn stays user-directed. Do not build against an unofficial playback API.
+
+## Release tests
+
+Run `node --test`, package the intended profile, and load a fresh extraction of that exact ZIP. Test signed-out and signed-in player navigation, marketplace and country paths, redirected share links, search punctuation, aliases, keyboard-only use, zoom and short viewports. Test storage clearing, closing a tab and starting a fresh profile. On Amazon, check interrupted navigation, public visibility confirmation, cancellation, retries and duplicate prevention on a disposable playlist. Check other tabs remain unchanged. For OAuth builds use provider test accounts and inspect private visibility after each write.
+
+See store/Code-review-and-research.md in the source for release evidence and policy references. YouTube API clients must address interface restrictions before any public rollout. Keep the connected build in development until the user interface is approved or the provider flow is moved entirely off the player page.

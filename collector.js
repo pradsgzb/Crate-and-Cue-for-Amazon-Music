@@ -1,6 +1,6 @@
 'use strict';
 
-function mountAlbumCollector(root) {
+function mountAlbumCollector(root, {sessionStorage, localStorage} = globalThis) {
   let job = null, owner = 'none', generation = 0, writes = Promise.resolve(), starting = false;
   const stopped = Symbol('stopped');
   const navKey = 'amazonMusic.albumCollector.navigation4';
@@ -43,16 +43,9 @@ function mountAlbumCollector(root) {
     start, resume: () => continueRun('resume'), retryFailed: outcome => continueRun('retryFailed', outcome),
     pause: () => pauseRun(), history: viewSaved, clearLog
   }, clearSelection);
-  const output = document.createElement('script');
-  output.type = 'application/json';
-  output.id = 'am-album-collector-report';
-  document.documentElement.append(output);
-
   function render() {
     const display = job && selectedId === job.id ? job : historical;
     panel.render(job, owner, display, reviewing);
-    const text = JSON.stringify(display?.rows || []);
-    if (output.textContent !== text) output.textContent = text;
   }
   class CheckpointError extends Error {}
   async function rpc(op, args = {}) {
@@ -88,7 +81,6 @@ function mountAlbumCollector(root) {
   }
   function log(j, message) {
     j.logs.push(new Date().toLocaleTimeString() + '  ' + message);
-    console.info('[Album collector] ' + message);
     render();
   }
   function save(j, check = () => {}) {
@@ -161,6 +153,8 @@ function mountAlbumCollector(root) {
     check();
     if (!force && albumPage.samePage(address)) return;
     sessionStorage.setItem(navKey, JSON.stringify({id: j.id, address}));
+    if (typeof cueStorage !== 'undefined') await cueStorage.flush();
+    check();
     location.replace(address);
     // A full navigation reinjects this extension. A blocked navigation times out here.
     await new Promise(resolve => setTimeout(resolve, 12000));
@@ -214,6 +208,8 @@ function mountAlbumCollector(root) {
         await save(j, check);
         check();
         sessionStorage.removeItem(navKey);
+        if (typeof cueStorage !== 'undefined') await cueStorage.flush();
+        check();
         tile.click();
         address = await albumPage.waitFor(() => albumPage.albumUrl(location.href), 5000, 'The album tile did not open.', check);
       }
@@ -325,8 +321,6 @@ function mountAlbumCollector(root) {
       j.rows.filter(row => row.status === status).length + ' ' + status);
     log(j, 'Finished. ' + counts.join(' · ') + '.');
     await save(j);
-    const lines = albumRecords.matchedLines(j.rows);
-    if (lines.length) console.log(lines.join('\n'));
   }
 
   chrome.storage.onChanged.addListener((changes, area) => {

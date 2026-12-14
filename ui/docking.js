@@ -26,11 +26,11 @@ function dockPanes(page, key) {
   }
   function save() {
     const columns = stacks.map(stack => [...stack.children].map(card => card.dataset.pane));
-    localStorage.setItem(key, JSON.stringify({columns, ratio}));
+    cuePrefs.setItem(key, JSON.stringify({columns, ratio}));
   }
   function reset() {
     original.forEach((id, i) => stacks[i === 0 ? 0 : 1].append(ids.get(id)));
-    split(47); localStorage.removeItem(key);
+    split(47); cuePrefs.removeItem(key);
   }
   for (const [id, card] of ids) {
     card.dataset.pane = id;
@@ -113,7 +113,7 @@ function dockPanes(page, key) {
     grip.onlostpointercapture = release;
   }
   let prefs;
-  try { prefs = JSON.parse(localStorage.getItem(key)); } catch { /* Default layout. */ }
+  try { prefs = JSON.parse(cuePrefs.getItem(key)); } catch { /* Default layout. */ }
   const placed = new Set();
   for (const [i, stack] of stacks.entries()) {
     const column = prefs?.columns?.[i];
@@ -137,63 +137,123 @@ function dockPanes(page, key) {
 }
 
 function workspaceDock(host, shadow, pref, resetPanes) {
-  const select = shadow.getElementById('dock-side'), rail = shadow.getElementById('rail');
-  const title = shadow.querySelector('.brand'), preview = shadow.getElementById('dock-preview');
-  const sides = ['right','left','bottom'];
-  let side = localStorage.getItem(pref + 'side');
+  const el = id => shadow.getElementById(id);
+  const select = el('dock-side'), rail = el('rail'), title = shadow.querySelector('.brand');
+  const preview = el('dock-preview'), mini = el('minimize'), corner = el('corner');
+  const sides = ['right','left','bottom','float'];
+  const clamp = (n,min,max) => Math.min(Math.max(min,n),Math.max(1,max));
+  let side = cuePrefs.getItem(pref+'side');
   if (!sides.includes(side)) side = 'right';
-  function sizeKey() { return pref + (side === 'bottom' ? 'height' : 'width'); }
-  function resize(size) {
-    const bottom = side === 'bottom';
-    const available = Math.max(1, (bottom ? innerHeight : innerWidth) - 16);
-    const next = Math.min(available, bottom ? available : 1000, Math.max(bottom ? 200 : 275, Math.round(size)));
-    host.style[bottom ? 'height' : 'width'] = next + 'px';
-    rail.setAttribute('aria-valuenow', String(next));
-    return next;
+  const settings = {};
+  for (const key of ['width','height','x','y','fw','fh']) {
+    const value = cuePrefs.getItem(pref+key);
+    if (value !== null && Number.isFinite(+value)) settings[key]=+value;
+  }
+  let minimized = cueSession.getItem('minimized') === 'yes';
+  function save() {
+    cuePrefs.setItem(pref+'side',side);
+    for (const [k,v] of Object.entries(settings)) cuePrefs.setItem(pref+k,Math.round(v));
   }
   function layout() {
-    host.dataset.dock = side;
-    select.value = side;
-    const bottom = side === 'bottom';
-    Object.assign(host.style, {left: side === 'right' ? 'auto' : '8px', right: side === 'left' ? 'auto' : '8px',
-      top: bottom ? 'auto' : '8px', bottom: '8px', width: 'auto', height: 'auto'});
-    rail.setAttribute('aria-orientation', bottom ? 'horizontal' : 'vertical');
-    resize(Number(localStorage.getItem(sizeKey())) || (bottom ? 370 : 392));
+    const w = Math.max(1,innerWidth-16), h = Math.max(1,innerHeight-16);
+    const bottom = side==='bottom', floating = side==='float';
+    const width = minimized ? Math.min(270,w) : bottom ? w :
+      clamp(floating ? settings.fw || 500 : settings.width || 428, 316, Math.min(1120,w));
+    const height = minimized ? 57 : bottom ? clamp(settings.height || 415,220,h) :
+      floating ? clamp(settings.fh || Math.min(730,Math.round(h*.86)),270,h) : h;
+    let left = side==='right' ? w-width+8 : 8, top = bottom ? h-height+8 : 8;
+    if (floating) {
+      left = clamp(settings.x ?? (innerWidth-width)/2,8,w-width+8);
+      top = clamp(settings.y ?? (innerHeight-height)/2,8,h-height+8);
+    }
+    Object.assign(host.style,{left:left+'px',top:top+'px',width:width+'px',height:height+'px',right:'auto',bottom:'auto'});
+    host.dataset.dock=side; host.dataset.mini=String(minimized);
+    select.value=side;
+    rail.hidden = minimized || floating; corner.hidden = minimized || !floating;
+    rail.setAttribute('aria-orientation',bottom?'horizontal':'vertical');
+    rail.setAttribute('aria-valuenow',String(bottom?height:width));
+    rail.setAttribute('aria-valuemax',String(bottom?h:w));
+    mini.title = minimized ? 'Restore' : 'Minimize';
+    mini.setAttribute('aria-label',mini.title);
+    mini.setAttribute('aria-expanded',String(!minimized));
+    mini.textContent=minimized?'□':'−';
   }
-  function dock(value) { side = value; localStorage.setItem(pref + 'side', side); layout(); }
+  function minimize(value) {
+    minimized=value;
+    cueSession.setItem('minimized',value?'yes':'no');
+    layout();
+  }
+  mini.onclick = () => minimize(!minimized);
   select.onchange = () => {
-    if (select.value === 'reset') {
-      resetPanes(); localStorage.removeItem(pref + 'width'); localStorage.removeItem(pref + 'height'); dock('right');
-    } else dock(select.value);
+    if (select.value==='reset') {
+      resetPanes();
+      for (const k of Object.keys(settings)) {delete settings[k]; cuePrefs.removeItem(pref+k);}
+      side='right';
+    } else side=select.value;
+    save(); layout();
   };
-  rail.onpointerdown = e => { if (e.button === 0) { e.preventDefault(); rail.setPointerCapture(e.pointerId); } };
-  rail.onpointermove = e => {
-    if (rail.hasPointerCapture(e.pointerId)) resize(side === 'bottom' ? innerHeight - e.clientY - 8 :
-      side === 'left' ? e.clientX - 8 : innerWidth - e.clientX - 8);
-  };
-  rail.onlostpointercapture = () => localStorage.setItem(sizeKey(), rail.getAttribute('aria-valuenow'));
-  rail.onkeydown = e => {
-    const keys = side === 'bottom' ? ['ArrowDown','ArrowUp'] : side === 'left' ? ['ArrowLeft','ArrowRight'] : ['ArrowRight','ArrowLeft'];
-    if (!keys.includes(e.key)) return;
+  function drag(handle, move, end = save) {
+    let start;
+    handle.onpointerdown = e => {
+      if (e.button!==0 || start) return;
+      e.preventDefault();
+      start={x:e.clientX,y:e.clientY,rect:host.getBoundingClientRect(),side,pointer:e.pointerId};
+      handle.setPointerCapture(e.pointerId);
+    };
+    handle.onpointermove = e => {
+      if (!start || e.pointerId!==start.pointer) return;
+      const dx=e.clientX-start.x,dy=e.clientY-start.y;
+      if (!start.moved && Math.hypot(dx,dy)<4) return;
+      start.moved=true; move(start,dx,dy,e); layout();
+    };
+    handle.onlostpointercapture = () => {
+      if (start?.moved) end();
+      start=null;
+    };
+  }
+  let edge;
+  drag(title,(start,dx,dy,e)=>{
+    const rect=start.rect;
+    if (side!=='float' && !minimized) {
+      settings.fw = side==='bottom'?Math.min(rect.width,660):rect.width;
+      settings.fh = Math.min(rect.height,innerHeight*.85);
+    }
+    side='float';
+    settings.x = e.clientX-Math.min(start.x-rect.left,(settings.fw||rect.width)-40);
+    settings.y = rect.top + dy;
+    const near=[['left',e.clientX],['right',innerWidth-e.clientX],['bottom',innerHeight-e.clientY]].sort((a,b)=>a[1]-b[1])[0];
+    edge=near[1]<=28 && !minimized ? near[0] : null;
+    preview.hidden=!edge;
+    if (edge) preview.dataset.edge=edge;
+  },()=>{
+    if (edge) side=edge;
+    edge=null; preview.hidden=true; save(); layout();
+  });
+  title.ondblclick = () => minimize(!minimized);
+  drag(rail,({rect},dx,dy)=>{
+    if (side==='bottom') settings.height=clamp(rect.height-dy,220,innerHeight-16);
+    else settings.width=clamp(rect.width+(side==='left'?dx:-dx),316,innerWidth-16);
+  });
+  drag(corner,({rect},dx,dy)=>{
+    settings.x=rect.left; settings.y=rect.top;
+    settings.fw=clamp(rect.width+dx,316,innerWidth-8-rect.left);
+    settings.fh=clamp(rect.height+dy,270,innerHeight-8-rect.top);
+  });
+  for (const handle of [title,rail,corner]) handle.onkeydown=e=>{
+    if (!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)) return;
     e.preventDefault();
-    localStorage.setItem(sizeKey(), resize(Number(rail.getAttribute('aria-valuenow')) + (e.key === keys[1] ? 24 : -24)));
+    const rect=host.getBoundingClientRect(), step=e.shiftKey?40:12;
+    const dx=e.key==='ArrowRight'?step:e.key==='ArrowLeft'?-step:0;
+    const dy=e.key==='ArrowDown'?step:e.key==='ArrowUp'?-step:0;
+    if (handle===title) {
+      if (side!=='float') {settings.fw=Math.min(rect.width,620); settings.fh=Math.min(rect.height,innerHeight*.85);}
+      side='float'; settings.x=rect.left+dx; settings.y=rect.top+dy;
+    } else if (handle===corner) {settings.fw=rect.width+dx; settings.fh=rect.height+dy;}
+    else if (side==='bottom') settings.height=rect.height-dy;
+    else settings.width=rect.width+(side==='left'?dx:-dx);
+    layout(); save();
   };
-  let start, edge;
-  title.onpointerdown = e => {
-    if (e.button !== 0) return;
-    start = [e.clientX, e.clientY]; edge = null;
-    title.setPointerCapture(e.pointerId);
-  };
-  title.onpointermove = e => {
-    if (!start || Math.hypot(e.clientX - start[0], e.clientY - start[1]) < 6) return;
-    const nearest = [['left', e.clientX], ['right', innerWidth - e.clientX], ['bottom', innerHeight - e.clientY]].sort((a,b) => a[1]-b[1])[0];
-    edge = nearest[1] <= Math.max(60, Math.min(innerHeight, innerWidth) * .16) ? nearest[0] : null;
-    preview.hidden = !edge;
-    if (edge) preview.dataset.edge = edge;
-  };
-  title.onpointerup = () => { if (edge) dock(edge); };
-  title.onlostpointercapture = () => { start = null; edge = null; preview.hidden = true; };
-  window.addEventListener('resize', layout);
+  window.addEventListener('resize',layout);
   layout();
-  return layout;
+  return restore => {if (restore && minimized) minimize(false); else layout();};
 }

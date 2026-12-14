@@ -100,19 +100,19 @@ function followingLog(area) {
   area.addEventListener('scroll', () => {
     if (!run || !area.clientHeight || !area.value) return;
     pinned = area.scrollHeight - area.clientHeight - area.scrollTop <= 4 ? null : area.scrollTop;
-    if (pinned === null) sessionStorage.removeItem(key);
-    else sessionStorage.setItem(key, JSON.stringify({run, top: pinned}));
+    if (pinned === null) cueSession.removeItem(key);
+    else cueSession.setItem(key, JSON.stringify({run, top: pinned}));
   });
   new ResizeObserver(restore).observe(area);
   return (text, id) => {
     if (run !== id) {
       run = id; pinned = null;
       try {
-        const old = JSON.parse(sessionStorage.getItem(key));
+        const old = JSON.parse(cueSession.getItem(key));
         if (old?.run === id && Number.isFinite(old.top)) pinned = old.top;
       } catch { /* Ignore invalid scroll preferences. */ }
     }
-    if (!text && run) { pinned = null; sessionStorage.removeItem(key); }
+    if (!text && run) { pinned = null; cueSession.removeItem(key); }
     if (area.value !== text) { area.value = text; restore(); }
   };
 }

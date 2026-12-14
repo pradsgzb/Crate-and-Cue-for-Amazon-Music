@@ -12,12 +12,16 @@ async function copyMusicText(area, message) {
   }
 }
 
-function createMusicPanel(features) {
+function createMusicPanel(features,source) {
   const pref = 'amazonMusic.albumCollector.panel4.';
   const host = document.createElement('aside');
-  const shadow = host.attachShadow({mode: 'open'});
-  host.id = 'amazon-album-collector-panel';
+  const shadow = host.attachShadow({mode: 'closed'});
+  host.id = 'crate-cue-workspace';
+  host.dataset.player=source.id;
   host.style.cssText = 'all:initial;position:fixed;top:8px;right:8px;bottom:8px;max-width:calc(100vw - 16px);z-index:2147483647;color-scheme:dark';
+  host.style.setProperty('--accent',source.accent);
+  host.style.setProperty('--tint',source.tint);
+  host.style.setProperty('--player-font',cuePlayerFont(source));
   shadow.innerHTML = `
     <style>
       * { box-sizing: border-box; }
@@ -28,7 +32,6 @@ function createMusicPanel(features) {
         --stroke: #334151;
         --muted: #b2bfce;
         --text: #edf3f8;
-        --accent: #87e1d6;
         --space: clamp(9px, 1.15vh, 15px);
         position: relative;
         display: flex;
@@ -221,15 +224,45 @@ function createMusicPanel(features) {
         textarea, .active-input { min-height: 48px; }
         #logs, #import-log { min-height: 62px; }
       }
+      ${cueTheme}
     </style>
     <section class="shell" role="region" aria-labelledby="extension-name">
       <div id="rail" role="separator" aria-label="Resize tools panel" aria-orientation="vertical" tabindex="0" title="Drag to resize, or use the arrow keys"></div>
-      <header class="brandbar"><div class="brand" title="Drag the title bar to dock left, right or bottom"><span class="record" aria-hidden="true"></span><div><h1 id="extension-name"></h1><small id="market"></small></div></div><select id="dock-side" aria-label="Workspace docking"><option value="right">Dock right</option><option value="left">Dock left</option><option value="bottom">Dock bottom</option><option value="reset">Reset layout</option></select><button id="hide" title="Hide panel" aria-label="Hide panel">×</button></header>
+      <header class="brandbar">
+        <div class="brand" tabindex="0" role="group" aria-label="Move panel with arrow keys" title="Drag to move. Drop at the left, right or bottom edge to dock.">
+          <span class="record" aria-hidden="true"></span><div><h1 id="extension-name">Crate &amp; Cue</h1><small id="market"></small></div>
+        </div>
+        <select id="dock-side" aria-label="Workspace docking"><option value="float">Float</option><option value="right">Dock right</option><option value="left">Dock left</option><option value="bottom">Bottom</option><option value="reset">Reset layout</option></select>
+        <button id="minimize" aria-label="Minimize">−</button><button id="hide" title="Hide panel" aria-label="Hide panel">×</button>
+      </header>
       <nav role="tablist" aria-label="Features"></nav><main></main>
+      <div role="alert" id="storage-issue" hidden>Changes could not be saved. Export your list before leaving this page.</div>
+      <div id="data-box" class="data-box" hidden>
+        <p class="hint">Drafts and logs stay in Chrome. Searches go to the selected service. A saved link is local until you share it. PayPal opens only when you choose Support.</p>
+        <div class="actions"><button id="help">Help &amp; privacy</button><button id="erase">Clear local data</button></div>
+        <div class="message" id="data-error" role="status"></div>
+      </div>
+      <footer class="cue-footer">
+        <button id="data" aria-expanded="false" aria-controls="data-box"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg>Data &amp; help</button>
+        <a id="support" rel="noopener noreferrer" target="_blank" referrerpolicy="no-referrer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21 3.5 12.3C-2 5.5 6-1 12 6c6-7 14 0 8.5 6.3Z"/></svg>Support on PayPal</a>
+      </footer>
+      <button id="corner" aria-label="Resize floating window with arrow keys" title="Drag to resize"></button>
     </section><div id="dock-preview" hidden></div>`;
   const el = id => shadow.getElementById(id);
-  el('extension-name').textContent = chrome.runtime.getManifest().name;
-  el('market').textContent = location.hostname;
+  el('market').textContent = source.name + (source.id==='amazon' ? (location.hostname.endsWith('.in')?' · India':' · US') : '');
+  el('support').href=cueConfig.support;
+  el('data').onclick = () => {
+    el('data-box').hidden = !el('data-box').hidden;
+    el('data').setAttribute('aria-expanded',String(!el('data-box').hidden));
+  };
+  el('help').onclick = () => chrome.runtime.sendMessage({channel:'workspace',op:'guide'});
+  el('erase').onclick = async () => {
+    if (!confirm('Clear this site’s saved results and preferences, plus this tab’s queues, drafts and logs? The player will reload. Other tabs may still have a copy.')) return;
+    try { await cueStorage.clear(); location.reload(); }
+    catch(e) {el('data-error').textContent=e.message;}
+  };
+  window.addEventListener('cue-storage-error',()=>{el('storage-issue').hidden=false;});
+  for (const event of ['keydown','keyup','keypress','paste','copy','cut']) shadow.addEventListener(event,e=>e.stopPropagation());
   const views = features.map(feature => {
     const tab = document.createElement('button'), page = document.createElement('div');
     tab.type = 'button';
@@ -248,7 +281,7 @@ function createMusicPanel(features) {
   function select(id) {
     const current = views.find(view => view.id === id) || views[0];
     const changed = current.tab.getAttribute('aria-selected') !== 'true';
-    sessionStorage.setItem(pref + 'feature', current.id);
+    cueSession.setItem(pref + 'feature', current.id);
     for (const view of views) {
       const selected = view === current;
       view.page.hidden = !selected;
@@ -268,17 +301,18 @@ function createMusicPanel(features) {
       select(views[next].id); views[next].tab.focus();
     };
   }
-  select(sessionStorage.getItem(pref + 'feature'));
+  select(cueSession.getItem(pref + 'feature'));
   const layout = workspaceDock(host, shadow, pref, () => views.forEach(view => view.reset()));
-  function open() {
+  function open(restore=false) {
     const wasClosed = !host.isConnected || host.style.display === 'none';
+    if (host.isConnected) host.style.setProperty('--player-font',cuePlayerFont(source));
     if (!host.isConnected) document.documentElement.append(host);
     host.style.display = 'block';
-    layout();
-    sessionStorage.setItem(pref + 'open', 'yes');
+    layout(restore);
+    cueSession.setItem('panel.open', 'yes');
     if (wasClosed) for (const {controller} of views) controller?.onOpen?.();
   }
-  el('hide').onclick = () => { host.style.display = 'none'; sessionStorage.removeItem(pref + 'open'); };
-  if (!window.name.startsWith('amazonMusicVerifier-') && sessionStorage.getItem(pref + 'open') === 'yes') open();
+  el('hide').onclick = () => { host.style.display = 'none'; cueSession.removeItem('panel.open'); };
+  if (!window.name.startsWith('amazonMusicVerifier-') && cueSession.getItem('panel.open') === 'yes') open();
   return {open};
 }
