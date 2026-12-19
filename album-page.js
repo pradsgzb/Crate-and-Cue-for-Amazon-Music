@@ -32,7 +32,8 @@ const albumPage = (() => {
     // Remove edition labels only when they are complete suffixes. Keep sequels and subtitles.
     let title = String(value || '').trim();
     const suffix = /(?:\s*[([]\s*(?:(?:(?:original|hindi|bollywood)\s+)*(?:(?:motion picture|film|movie)\s+)?sound\s*track|hindi|(?:19|20)\d{2})\s*[)\]]|(?:\s*[-–—:]\s*|\s+(?=original\s))(?:(?:original|hindi|bollywood)\s+)*(?:(?:motion picture|film|movie)\s+)?sound\s*track)\s*$/i;
-    while (suffix.test(title)) title = title.replace(suffix, '').trim();
+    const jhankar = /(?:\s*[([]\s*(?:super\s+)?jhankar\s+beats?\s*[)\]]|\s*[-–—:]\s*(?:super\s+)?jhankar\s+beats?)\s*$/i;
+    while (suffix.test(title) || jhankar.test(title)) title = title.replace(suffix, '').replace(jhankar, '').trim();
     return title;
   }
 
@@ -43,14 +44,32 @@ const albumPage = (() => {
 
   // Normalize only for comparing Amazon's results. The search URL uses the original query.
   const words = text => text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
-  function queryMatch(query, title, metadata) {
-    const wanted = words(query), name = words(baseTitle(title)) || words(title);
-    if (!wanted || !name) return null;
-    if (wanted === name) return {exact: true};
-    const available = new Set(words(title + ' ' + metadata).split(' '));
-    if (wanted.split(' ').every(word => available.has(word))) return {coversQuery: true};
-    // The search card may omit the artist or date. Check the album page before deciding.
-    return (' ' + wanted + ' ').includes(' ' + name + ' ') ? {partial: true} : null;
+  const cleanLabel = value => String(value || '').replace(/^(?:go to album|open album|navigate to|album:)\s+/i, '').trim();
+  function queryMatch(query, title, metadata, verifiedYears) {
+    const wanted = words(query), raw = words(cleanLabel(title)), base = words(baseTitle(cleanLabel(title)));
+    if (!wanted || !raw) return null;
+    // Require the complete album title (or a recognized edition's base title),
+    // not a bag of words that can also match compilations and unrelated songs.
+    const names = /[([]\s*(?:19|20)\d{2}\s*[)\]]\s*$/.test(title) ? [base, raw] : [raw, base];
+    for (const name of new Set(names)) {
+      if (!name) continue;
+      const padded = ' ' + wanted + ' ', needle = ' ' + name + ' ';
+      const at = padded.indexOf(needle);
+      if (at < 0) continue;
+      const rest = (padded.slice(0, at) + ' ' + padded.slice(at + needle.length)).trim();
+      if (!rest) return {exact: true};
+      const terms = rest.split(/\s+/);
+      const requestedYears = terms.filter(word => /^(?:19|20)\d{2}$/.test(word)).map(Number);
+      const credits = terms.filter(word => !/^(?:19|20)\d{2}$/.test(word));
+      const available = new Set(words(String(metadata || '')).split(' '));
+      // Search cards can omit dates; only the detail reader supplies verifiedYears.
+      if (requestedYears.length && verifiedYears?.length &&
+          (verifiedYears.length !== 1 || requestedYears.some(y => y !== verifiedYears[0]))) return null;
+      if (requestedYears.length && (!verifiedYears || !verifiedYears.length)) return {partial: true};
+      if (credits.every(word => available.has(word))) return {coversQuery: true};
+      return {partial: true};
+    }
+    return null;
   }
 
   function metadataText(el) {
@@ -90,7 +109,9 @@ const albumPage = (() => {
 
   function matchingCard(el, url) {
     const selector = '[role="listitem"],article,li,[data-testid$="_AlbumItem"],[data-testid$="SearchResultsWidget_Item"],[data-testid*="AlbumCard"],music-vertical-item,music-horizontal-item';
-    const card = el.closest(selector);
+    // The metadata sub-box also ends in SearchResultsWidget_Item, but
+    // the outer item contains the artist credit and both album anchors.
+    const card = el.closest('[data-testid="SearchResultsWidget_Item"]') || el.closest(selector);
     if (card && all(card, links).every(a => !linkUrl(a) || linkUrl(a) === url)) return card;
     return el;
   }
@@ -101,7 +122,7 @@ const albumPage = (() => {
       const url = linkUrl(el);
       if (!url) continue;
       const card = matchingCard(el, url);
-      const labels = [...displayTitles(el), ...displayTitles(card)];
+      const labels = [...displayTitles(el), ...displayTitles(card)].map(cleanLabel);
       const metadata = row.query ? searchMetadata(card) : '';
       const label = labels.find(value => row.query
         ? queryMatch(row.query, value, metadata)
@@ -205,11 +226,11 @@ const albumPage = (() => {
     if (query) {
       // Do not carry credits from a search card onto a different album after a redirect.
       const cardTitle = words(baseTitle(actual));
-      if (cardTitle && (' ' + words(item.metadata || item.actualTitle || '') + ' ').includes(' ' + cardTitle + ' ')) {
+      if (cardTitle && cardTitle === words(baseTitle(cleanLabel(item.actualTitle)))) {
         if (item.metadata) metadata.push(item.metadata);
-        if (!years.size) for (const year of item.years) years.add(year);
+        if (!years.size) for (const year of item.years || []) years.add(year);
       }
-      const match = queryMatch(query, actual, [...metadata, ...years].join(' '));
+      const match = queryMatch(query, actual, metadata.join(' '), [...years]);
       return {actualTitle: actual, years: [...years], explicitSingle, ...match};
     }
     return { actualTitle: actual, exact, years: [...years], explicitSingle };

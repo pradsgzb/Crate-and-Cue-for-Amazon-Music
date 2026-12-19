@@ -172,6 +172,7 @@ function mountAlbumCollector(root, {sessionStorage, localStorage} = globalThis) 
     const candidates = new Map();
     const attempted = [];
     const failedQueries = [];
+    const failedEditions = new Map();
 
     async function readOnce(key, url, read) {
       if (Object.hasOwn(cache, key)) return cache[key];
@@ -253,7 +254,18 @@ function mountAlbumCollector(root, {sessionStorage, localStorage} = globalThis) 
           record('Checking edition ' + item.url);
           await save(j, check);
         }
-        const edition = await readOnce(key, item.url, () => albumPage.detail(item, row, check));
+        let edition;
+        try {
+          edition = await readOnce(key, item.url, () => albumPage.detail(item, row, check));
+        } catch (e) {
+          check();
+          if (e instanceof CheckpointError) throw e;
+          // Save the exhausted edition so a subsequent full navigation does not retry it forever.
+          edition = cache[key] = {unavailable: e.message};
+          record('Could not verify edition ' + item.url + ': ' + e.message);
+          await save(j, check);
+        }
+        if (edition.unavailable) { failedEditions.set(item.url, edition.unavailable); continue; }
         candidates.set(item.url, edition);
         if (!cache['logged ' + key]) {
           cache['logged ' + key] = true;
@@ -264,19 +276,21 @@ function mountAlbumCollector(root, {sessionStorage, localStorage} = globalThis) 
       }
       const list = [...candidates.values()];
       const albums = list.filter(c => !c.explicitSingle);
-      let best;
-      if (row.query) {
-        const exact = albums.filter(c => c.exact);
-        best = exact.length ? exact : albums.filter(c => c.coversQuery);
-      } else {
-        const verified = albums.filter(c => c.exact && c.years.length === 1 && c.years[0] === row.year);
-        const soundtracks = verified.filter(c => c.soundtrack);
-        best = soundtracks.length ? soundtracks : verified;
+      const best = row.query
+        ? albums.filter(c => c.exact || c.coversQuery)
+        : albums.filter(c => c.exact && c.years.length === 1 && c.years[0] === row.year);
+      if (best.length) {
+        // Search order is preserved; distinct album IDs are valid independent URLs.
+        const urls = [...new Set(best.map(c => c.url))];
+        record('Matched ' + urls.length + ' verified album URL(s).' +
+          (failedEditions.size ? ' ' + failedEditions.size + ' edition(s) could not be verified; see log.' : '') +
+          (batch.tiles > 1 ? ' Additional linkless tiles need review.' : ''));
+        for (const url of urls) record('Matched URL ' + url);
+        return {status: 'matched', url: urls[0], urls, candidates: list, queries: attempted, failedQueries,
+          failedEditions: [...failedEditions].map(([url, reason]) => ({url, reason}))};
       }
-      if (batch.tiles > 1 || best.length > 1) return {status: 'review', detail: 'Multiple possible album editions. Check the candidates in the log.', candidates: list, queries: attempted, failedQueries};
-      if (best.length === 1) return {status: 'matched', url: best[0].url, candidates: list, queries: attempted, failedQueries};
-      if (row.query && albums.some(c => c.partial)) return {status: 'review', candidates: list, queries: attempted,
-        detail: 'Only part of the search text could be verified. Check the candidates in the log.'};
+      if (batch.tiles > 1 || (row.query && albums.some(c => c.partial))) return {status: 'review', candidates: list, queries: attempted,
+        detail: batch.tiles > 1 ? 'Multiple linkless album tiles require review.' : 'Only part of the search text could be verified. Check the candidates in the log.'};
       if (!cache['miss ' + key]) {
         cache['miss ' + key] = true;
         record(batch.otherTypesOnly ? 'Amazon returned other result types and offered no Albums filter.' :
@@ -285,6 +299,8 @@ function mountAlbumCollector(root, {sessionStorage, localStorage} = globalThis) 
       }
     }
     const list = [...candidates.values()];
+    if (failedEditions.size) return {status: 'error', candidates: list, queries: attempted, failedQueries,
+      failedEditions: [...failedEditions].map(([url, reason]) => ({url, reason})), detail: 'One or more album editions could not be verified.'};
     if (failedQueries.length) return {status: 'error', candidates: list, queries: attempted, failedQueries,
       detail: row.query ? 'The search results could not be read.' : failedQueries.length + ' of 3 searches could not be read. No verified match.'};
     const unresolved = !row.query && list.some(c => c.exact && !c.explicitSingle && c.years.length !== 1);

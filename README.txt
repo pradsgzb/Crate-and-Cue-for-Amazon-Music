@@ -70,9 +70,9 @@ Thanda Thanda Pani, Baba Sehgal
 Devdas, 2002
 Made in India
 
-The collector checks the album titles and details shown by Amazon Music. It prefers an exact title, then looks for a single album whose title and details cover the search terms. It excludes explicit singles and flags ties and partial matches for review. If Amazon does not load the search page, the collector retries the same search once. A run saved before this update keeps its original title and year checks when resumed. Start a new list to use the new search behavior.
+The collector checks the album titles and details shown by Amazon Music. It collects all verified matching album URLs in search-result order, including recognized soundtrack and Jhankar Beat editions. It excludes explicit singles, unrelated titles and conflicting release years. Partial matches without a verified URL still require review. An unreadable edition is logged without discarding other verified links. If Amazon does not load the search page, the collector retries the same search once. A run saved before this update keeps its original title and year checks when resumed. Start a new list to use the new search behavior.
 
-A fresh panel has an empty Matched album URLs field. Editing the input clears the displayed results. Each match appears in input order with the original search text, for example
+A fresh panel has an empty Matched album URLs field. Editing the input clears the displayed results. Each verified URL appears in input and search-result order with the original search text, for example
   https://music.amazon.in/albums/B07568LHWF — Patanga (1949)
 Copy list copies the displayed format. Choose URLs only for a plain list of unique links. Use the panel to copy results. This version no longer exposes the report to page scripts.
 

@@ -22,13 +22,19 @@ const albumRecords = (() => {
     return row.title && row.year ? row.title.trim().replace(/\s+/gu, ' ') + ' (' + row.year + ')' : '';
   }
 
+  function matchedUrls(row) {
+    if (row.status !== 'matched') return [];
+    // Read legacy single-URL checkpoints and new multi-edition results alike.
+    return [...new Set([...(Array.isArray(row.urls) ? row.urls : []), row.url].filter(url => typeof url === 'string' && url))];
+  }
+
   function matchedLines(rows, plain = false) {
-    const lines = rows.filter(row => row.status === 'matched' && row.url).map(row => {
+    const lines = rows.flatMap(row => matchedUrls(row).map(url => {
       const name = label(row);
-      return plain || !name ? row.url : row.url + ' — ' + name;
-    });
+      return plain || !name ? url : url + ' — ' + name;
+    }));
     return [...new Set(lines)];
   }
 
-  return {input, key, failed, label, matchedLines};
+  return {input, key, failed, label, matchedUrls, matchedLines};
 })();

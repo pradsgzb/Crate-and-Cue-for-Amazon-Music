@@ -79,3 +79,36 @@ test('a new run sends the complete line once and matches the album and artist wi
   assert.equal(api.albumRecords.matchedLines(job.rows, true)[0], url);
   assert.doesNotMatch(job.logs.join('\n'), /undefined|\(null\)|Original Motion Picture Soundtrack/);
 });
+
+test('a year-qualified search exports every verified edition, not just one, and excludes other years and singles', async () => {
+  const ids = ['B074QNYMNJ','B074QMC1Q2','B075G8DSJG','B075GHBKH8','B000000005','B000000006','B000000007'];
+  const names = ['Aashiqui','Aashiqui: Super Jhankar Beat','Aashiqui','Aashiqui','Aashiqui','Aashiqui','Aashiqui 2'];
+  const urls = ids.map(id => origin + '/albums/' + id);
+  let current = 0, actions, finish, fail;
+  const finished = new Promise((resolve, reject) => {finish = resolve; fail = reject;});
+  const document = {
+    body: {querySelector: () => null, querySelectorAll: () => []}, querySelector: () => null,
+    querySelectorAll: selector => selector.includes('ld+json') ? [{textContent: JSON.stringify({
+      '@type': 'MusicAlbum', name: names[current], url: urls[current], datePublished: current === 4 ? '2013-01-01' : '1990-01-01'
+    })}] : []
+  };
+  const api = load({document, sessionStorage: {setItem() {}, removeItem() {}},
+    makeAlbumView(_root, handlers) {actions = handlers; return {render() {}, message: text => fail(Error(text))};},
+    chrome: {storage: {onChanged: {addListener() {}}}, runtime: {sendMessage: async msg => {
+      if (msg.op === 'get') return {value: {job: null, owner: 'none'}};
+      if (msg.op === 'start') return {value: {owner: 'here', job: {id:'editions', rows:msg.rows, cache:{}, logs:[],position:0,active:true,revision:1}}};
+      if (!msg.job.active) finish(structuredClone(msg.job));
+      return {value: {revision: msg.revision + 1}};
+    }}}});
+  api.albumPage.samePage = address => {current = urls.indexOf(address); return true;};
+  api.albumPage.search = async () => ({tiles:0, items: urls.map((url,i) => ({url, actualTitle:names[i], years:[],explicitSingle:i===5}))});
+  api.mountAlbumCollector({});
+  await actions.start('Aashiqui 1990');
+  const job = await finished;
+  assert.equal(job.rows[0].status, 'matched');
+  assert.deepEqual(job.rows[0].urls, urls.slice(0,4));
+  assert.equal(job.rows[0].url, urls[0]);
+  assert.deepEqual(Array.from(api.albumRecords.matchedLines(job.rows,true)), urls.slice(0,4));
+  assert.match(job.logs.join('\n'), /Matched 4 verified album URL/);
+  assert.match(job.logs.at(-1), /1 matched · 0 review · 0 no match · 0 error/);
+});

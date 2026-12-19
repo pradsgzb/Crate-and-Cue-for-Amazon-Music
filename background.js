@@ -52,9 +52,10 @@ async function handlePlaylist(msg, sender, origin) {
 function archiveResults(origin, rows) {
   const entries = {};
   for (const row of rows) {
-    if (!albumRecords.label(row) || !(albumRecords.failed(row) || (row.status === 'matched' && row.url))) continue;
+    if (!albumRecords.label(row) || !(albumRecords.failed(row) || albumRecords.matchedUrls(row).length)) continue;
     const result = {status: row.status};
-    if (row.url && row.status === 'matched') result.url = row.url;
+    const urls = albumRecords.matchedUrls(row);
+    if (urls.length) { result.url = urls[0]; result.urls = urls; }
     if (row.detail) result.detail = row.detail;
     if (row.status === 'review' && row.candidates?.length) result.candidates = row.candidates;
     entries[historyKey(origin, row)] = result;
@@ -77,6 +78,7 @@ async function newAlbumRun(msg, origin, archived) {
   const logs = [new Date().toLocaleTimeString() + '  ' + message];
   for (const row of rows.filter(row => row.reused)) {
     logs.push('Reused ' + albumRecords.label(row) + ' — ' + row.status + (row.url ? ' ' + row.url : ''));
+    for (const url of albumRecords.matchedUrls(row).slice(1)) logs.push('  Matched URL ' + url);
     for (const c of row.candidates || []) logs.push('  ' + c.actualTitle + ' · ' + (c.years?.join('/') || 'year unavailable') + ' · ' + c.url);
   }
   return {id: crypto.randomUUID(), position: 0, rows, cache: {}, logs, revision: 0};

@@ -78,3 +78,11 @@ test('matched exports label each album and keep bare URLs available for existing
   assert.deepEqual(Array.from(records.matchedLines(sample, true)), [url]);
   assert.deepEqual(Array.from(records.matchedLines([{status: 'matched', url}])), [url]);
 });
+
+test('multi-edition exports deduplicate URLs while retaining legacy results and input labels', () => {
+  const records = runInNewContext(readFileSync(join(__dirname, '..', 'features/albums/records.js'), 'utf8') + '\nalbumRecords');
+  const second = 'https://music.amazon.in/albums/B074QMC1Q2';
+  const multi = {query:'Aashiqui 1990',status:'matched',url,urls:[url,second,url]};
+  assert.deepEqual(Array.from(records.matchedLines([multi,...rows],true)),[url,second]);
+  assert.deepEqual(Array.from(records.matchedLines([multi])),[url+' — Aashiqui 1990',second+' — Aashiqui 1990']);
+});

@@ -163,3 +163,18 @@ test('clearing the visible log preserves later checkpoints, matches, retries and
   assert.deepEqual(Array.from(value.job.logs),['New event']);
   assert.equal(value.job.logOffset,old);
 });
+
+test('archived multi-edition results retain every URL when reused', async () => {
+  const env = load();
+  const rows = [{query:'Aashiqui 1990'}];
+  const urls = ['B074QNYMNJ','B074QMC1Q2','B075G8DSJG'].map(id => 'https://music.amazon.in/albums/'+id);
+  const op = (name,args) => env.send({channel:'collector',op:name,...args});
+  const {value:{job}} = await op('start',{id:null,revision:0,rows});
+  Object.assign(job.rows[0],{status:'matched',url:urls[0],urls});
+  job.active=false; job.position=1;
+  const {value:{revision}} = await op('save',{id:job.id,revision:job.revision,job});
+  const {value:{job:reused}} = await op('start',{id:job.id,revision,rows,skipProcessed:true});
+  assert.deepEqual(Array.from(reused.rows[0].urls),urls);
+  assert.equal(reused.rows[0].reused,true);
+  assert.ok(reused.logs.some(line=>line.includes(urls[1])));
+});
