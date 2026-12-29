@@ -1,6 +1,7 @@
 'use strict';
 
 function mountAlbumCollector(root, {sessionStorage, localStorage} = globalThis) {
+  globalThis.__cuePageExportAnchor = root; // Page Export integration anchor
   let job = null, owner = 'none', generation = 0, writes = Promise.resolve(), starting = false;
   const stopped = Symbol('stopped');
   const navKey = 'amazonMusic.albumCollector.navigation4';

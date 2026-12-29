@@ -74,6 +74,19 @@
         "app.js"
       ],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://music.amazon.in/*",
+        "https://music.amazon.com/*"
+      ],
+      "js": [
+        "features/page-export/engine.js",
+        "features/page-export/panel.js",
+        "features/page-export/integration.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
     }
   ],
   "minimum_chrome_version": "120",
