@@ -28,12 +28,40 @@ const albumPage = (() => {
     } catch { return ''; }
   }
 
+  // Only explicit, delimited edition descriptors are removable. A bare
+  // sequel number or arbitrary subtitle is never treated as an edition.
+  const reissueDescriptor = /^(?:(?:19|20)\d{2}\s+)?(?:\d+(?:st|nd|rd|th)\s+anniversary(?:\s+(?:deluxe|super deluxe))?(?:\s+(?:edition|mix|remaster(?:ed)?))?|(?:super\s+)?deluxe(?:\s+(?:edition|version|remaster(?:ed)?|mix))?|(?:digital(?:ly)?\s+)?remaster(?:ed)?(?:\s+(?:edition|version))?|(?:stereo\s+|mono\s+)?(?:re)?mix(?:ed)?(?:\s+(?:edition|version))?|anniversary(?:\s+(?:edition|version|mix))?|expanded(?:\s+(?:edition|version))?|special edition|stereo(?:\s+version)?|mono(?:\s+version)?)(?:\s*[,/-]?\s*(?:19|20)\d{2})?$/i;
+  function reissueSuffix(title) {
+    const bracket = title.match(/\s*[([]\s*([^()[\]]+)\s*[)\]]\s*$/);
+    if (bracket && reissueDescriptor.test(bracket[1].trim())) return bracket;
+    // Amazon sometimes combines the White Album alias and edition descriptor
+    // in one parenthetical: The Beatles (White Album / Super Deluxe).
+    const aliasEdition = bracket && /^the beatles$/i.test(title.slice(0, bracket.index).trim()) &&
+      bracket[1].trim().match(/^(?:the )?white album\s*[/,:-]\s*(.+)$/i);
+    if (aliasEdition && reissueDescriptor.test(aliasEdition[1].trim())) return bracket;
+    // Work from the last delimiter, so a title containing a dash is preserved.
+    const separators = [...title.matchAll(/\s*[:–—]\s*|\s+-\s+/g)];
+    for (const separator of separators.reverse()) {
+      if (reissueDescriptor.test(title.slice(separator.index + separator[0].length).trim())) return separator;
+    }
+    return null;
+  }
+  function isReissue(value) {
+    const title = String(value || '').trim().replace(/\s*[([]\s*(?:19|20)\d{2}\s*[)\]]\s*$/, '');
+    return Boolean(reissueSuffix(title));
+  }
   function baseTitle(value) {
     // Remove edition labels only when they are complete suffixes. Keep sequels and subtitles.
     let title = String(value || '').trim();
     const suffix = /(?:\s*[([]\s*(?:(?:(?:original|hindi|bollywood)\s+)*(?:(?:motion picture|film|movie)\s+)?sound\s*track|hindi|(?:19|20)\d{2})\s*[)\]]|(?:\s*[-–—:]\s*|\s+(?=original\s))(?:(?:original|hindi|bollywood)\s+)*(?:(?:motion picture|film|movie)\s+)?sound\s*track)\s*$/i;
     const jhankar = /(?:\s*[([]\s*(?:super\s+)?jhankar\s+beats?\s*[)\]]|\s*[-–—:]\s*(?:super\s+)?jhankar\s+beats?)\s*$/i;
-    while (suffix.test(title) || jhankar.test(title)) title = title.replace(suffix, '').replace(jhankar, '').trim();
+    for (;;) {
+      const reduced = title.replace(suffix, '').replace(jhankar, '').trim();
+      const edition = reissueSuffix(reduced);
+      const next = edition ? reduced.slice(0, edition.index).trim() : reduced;
+      if (!next || next === title) break;
+      title = next;
+    }
     return title;
   }
 
@@ -45,7 +73,52 @@ const albumPage = (() => {
   // Normalize only for comparing Amazon's results. The search URL uses the original query.
   const words = text => text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
   const cleanLabel = value => String(value || '').replace(/^(?:go to album|open album|navigate to|album:)\s+/i, '').trim();
-  function queryMatch(query, title, metadata, verifiedYears) {
+  // Explicit comma/year input is a title (optionally followed by a comma-separated
+  // artist), not a bag of search tokens. Known aliases are deliberately scoped.
+  const whiteAlbumNames = new Set(['the beatles the white album', 'the beatles white album', 'the beatles', 'the white album', 'white album']);
+  function titleEquivalent(wanted, actual) {
+    const a = words(baseTitle(cleanLabel(wanted))), b = words(baseTitle(cleanLabel(actual)));
+    if (!a || !b) return false;
+    if (a === b) return true;
+    // Only the distinctive combined alias activates equivalence. A bare artist
+    // name such as The Beatles does not automatically imply The White Album.
+    return (a === 'the beatles the white album' || a === 'the beatles white album') && whiteAlbumNames.has(b);
+  }
+  function qualifiedQuery(query) {
+    const match = String(query).trim().match(/^(.+?)\s*[,;|]\s*((?:19|20)\d{2})\s*$/u);
+    return match ? {name: match[1].trim(), year: Number(match[2])} : null;
+  }
+  function searchQueries(query) {
+    const original = String(query).trim();
+    const normalized = original.replace(/[,;|]+/g, ' ').replace(/\s+/gu, ' ').trim();
+    const withoutYear = original.replace(/(?:\s*[,;|]\s*|\s+|\s*(?=[([]))(?:(?:[([]\s*(?:19|20)\d{2}\s*[)\]])|(?:19|20)\d{2})\s*$/u, '').trim();
+    const noBrackets = withoutYear.replace(/[()[\]]/g, ' ').replace(/\s+/gu, ' ').trim();
+    const parenthetical = withoutYear.match(/^(.+?)\s*\(([^()]+)\)\s*$/u);
+    const fallback = parenthetical ? [parenthetical[1].trim(), parenthetical[2].trim()] : [];
+    return [...new Set([original, normalized, withoutYear, noBrackets, ...fallback].filter(Boolean))];
+  }
+  function yearMatch(year, title, verifiedYears, originalYears) {
+    const matches = ys => ys?.length === 1 && ys[0] === year;
+    if (matches(verifiedYears) || matches(originalYears)) return {coversQuery: true};
+    if (!verifiedYears?.length || isReissue(title)) return {partial: true,
+      matchReason: verifiedYears?.length ? 'Edition date differs; original release year not verified' : 'Release year not verified'};
+    return null;
+  }
+  function queryMatch(query, title, metadata, verifiedYears, originalYears = []) {
+    const qualified = qualifiedQuery(query);
+    if (qualified) {
+      if (titleEquivalent(qualified.name, title)) return yearMatch(qualified.year, title, verifiedYears, originalYears);
+      // Preserve title, artist, year input without treating an isolated word or
+      // a release year as the title. Artist text must be in the metadata.
+      const fields = qualified.name.split(/[,;|]/).map(x => x.trim()).filter(Boolean);
+      for (let i = fields.length - 1; i > 0; i--) {
+        if (!titleEquivalent(fields.slice(0, i).join(', '), title)) continue;
+        const credit = words(fields.slice(i).join(' '));
+        const available = ' ' + words(String(metadata || '')) + ' ';
+        if (credit && available.includes(' ' + credit + ' ')) return yearMatch(qualified.year, title, verifiedYears, originalYears);
+      }
+      return null;
+    }
     const wanted = words(query), raw = words(cleanLabel(title)), base = words(baseTitle(cleanLabel(title)));
     if (!wanted || !raw) return null;
     // Require the complete album title (or a recognized edition's base title),
@@ -63,9 +136,16 @@ const albumPage = (() => {
       const credits = terms.filter(word => !/^(?:19|20)\d{2}$/.test(word));
       const available = new Set(words(String(metadata || '')).split(' '));
       // Search cards can omit dates; only the detail reader supplies verifiedYears.
-      if (requestedYears.length && verifiedYears?.length &&
-          (verifiedYears.length !== 1 || requestedYears.some(y => y !== verifiedYears[0]))) return null;
-      if (requestedYears.length && (!verifiedYears || !verifiedYears.length)) return {partial: true};
+      if (requestedYears.length) {
+        const matches = ys => ys?.length === 1 && requestedYears.every(y => y === ys[0]);
+        if (!matches(verifiedYears) && !matches(originalYears)) {
+          // A remaster's publication date may differ from the original album.
+          // Do not assert an original year based only on a matching title.
+          if (!verifiedYears?.length || isReissue(title)) return {partial: true,
+            matchReason: verifiedYears?.length ? 'Edition date differs; original release year not verified' : 'Release year not verified'};
+          return null;
+        }
+      }
       if (credits.every(word => available.has(word))) return {coversQuery: true};
       return {partial: true};
     }
@@ -116,13 +196,17 @@ const albumPage = (() => {
     return el;
   }
 
-  function matchesOnPage(doc, row, candidates, widgetOnly) {
+  function matchesOnPage(doc, row, candidates, widgetOnly, observed) {
     for (const el of searchLinks(doc)) {
       if (widgetOnly && !el.closest(albumWidget)) continue;
       const url = linkUrl(el);
       if (!url) continue;
       const card = matchingCard(el, url);
-      const labels = [...displayTitles(el), ...displayTitles(card)].map(cleanLabel);
+      const primary = card.querySelector('[data-testid="ItemMetadata_PrimaryText"]');
+      const primaryTitles = primary && linkUrl(primary) === url ? displayTitles(primary) : [];
+      const labels = [...primaryTitles, ...displayTitles(el)].map(cleanLabel);
+      if (!labels.length) labels.push(...displayTitles(card).map(cleanLabel));
+      if (observed && !observed.has(url)) observed.set(url, labels[0] || "(unlabelled album)");
       const metadata = row.query ? searchMetadata(card) : '';
       const label = labels.find(value => row.query
         ? queryMatch(row.query, value, metadata)
@@ -137,6 +221,15 @@ const albumPage = (() => {
     }
   }
 
+  const originalRelease = /\b(?:original(?:ly)?\s+release(?:d|\s+(?:date|year))?|first\s+release(?:d|\s+(?:date|year))?)\b/i;
+  function originalYearsInHeader(scope) {
+    const years = new Set();
+    for (const line of metadataText(scope).split(/[\n•·|]/)) {
+      if (!originalRelease.test(line) || /©|℗|copyright/i.test(line)) continue;
+      for (const y of line.matchAll(/\b(?:19|20)\d{2}\b/g)) years.add(Number(y[0]));
+    }
+    return [...years];
+  }
   function yearsInHeader(scope) {
     const years = new Set();
     const findYears = s => (String(s).match(/\b(?:19|20)\d{2}\b/g) || []).forEach(y => years.add(Number(y)));
@@ -148,6 +241,7 @@ const albumPage = (() => {
     for (const line of text.split(/\n/)) {
       if (/©|℗|copyright/i.test(line)) continue;
       for (const token of line.split(/[•·|]/).map(s => s.trim())) {
+        if (originalRelease.test(token)) continue;
         if (/^(?:(?:released?|release date|year)\s*[:\-]?\s*)?(?:19|20)\d{2}$/i.test(token)) findYears(token);
         for (const m of token.matchAll(datePattern)) years.add(Number(m[1]));
         const numeric = token.match(/^(?:released?\s*[:\-]?\s*)?(?:(\d{4})[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/](\d{4}))$/i);
@@ -166,6 +260,7 @@ const albumPage = (() => {
     const matching = name && (query || titleKey(name) === titleKey(title));
     const metadata = [];
     const years = new Set();
+    const originalYears = new Set();
     let explicitSingle = false;
     if (matching) {
       const date = root.querySelector('[data-testid$="PageHeaderMetadata_TertiaryBox_ReleaseDate"]');
@@ -179,6 +274,7 @@ const albumPage = (() => {
         } else {
           if (query) metadata.push(searchMetadata(block));
           yearsInHeader(block).forEach(y => years.add(y));
+          originalYearsInHeader(block).forEach(y => originalYears.add(y));
           explicitSingle ||= /(?:^|[\n•·|])\s*single\s*(?=$|[\n•·|])/i.test(block.innerText || block.textContent || '');
         }
         return true;
@@ -230,10 +326,10 @@ const albumPage = (() => {
         if (item.metadata) metadata.push(item.metadata);
         if (!years.size) for (const year of item.years || []) years.add(year);
       }
-      const match = queryMatch(query, actual, metadata.join(' '), [...years]);
-      return {actualTitle: actual, years: [...years], explicitSingle, ...match};
+      const match = queryMatch(query, actual, metadata.join(' '), [...years], [...originalYears]);
+      return {actualTitle: actual, years: [...years], originalYears: [...originalYears], explicitSingle, ...match};
     }
-    return { actualTitle: actual, exact, years: [...years], explicitSingle };
+    return { actualTitle: actual, exact, years: [...years], originalYears: [...originalYears], explicitSingle };
   }
 
   function pill(doc) {
@@ -255,9 +351,14 @@ const albumPage = (() => {
     return null;
   }
   const clean = value => String(value ?? '').replace(/[\u00a0\s]+/g, ' ').trim().toLowerCase();
-  const searchUrl = query => origin + '/search/' + encodeURIComponent(query) + '?type=album';
+  const searchUrl = query => origin + '/search/' + encodeURIComponent(query).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase()) + '?type=album';
   const path = () => location.pathname.replace(/\/$/, '');
-  const searchPath = q => { try { return clean(decodeURIComponent(path())) === clean('/search/' + q); } catch { return false; } };
+  function searchRoute(pathname) {
+    const match = String(pathname || '').match(/^\/search\/(.+?)\/?$/u);
+    if (!match) return null;
+    try { return clean(decodeURIComponent(match[1]).normalize('NFC')); } catch { return null; }
+  }
+  const searchPath = q => searchRoute(location.pathname) === clean(String(q).normalize('NFC'));
   const headingSelector = 'h1,h2,h3,h4,[role="heading"]';
   const unquote = s => clean(s).replace(/^["“](.*)["”]$/, '$1');
   function namesQuery(el, query) {
@@ -281,7 +382,7 @@ const albumPage = (() => {
     // A full navigation to this exact query also identifies a result widget when
     // the player omits the heading. A changed SPA address alone is insufficient.
     const documentUrl = performance.getEntriesByType('navigation')[0]?.name;
-    const fresh = documentUrl && new URL(documentUrl).pathname === location.pathname;
+    const fresh = documentUrl && samePage(documentUrl);
     const empty = headings.some(el => {
       const label = clean(el.textContent);
       if (!noResults.test(label)) return false;
@@ -319,6 +420,8 @@ const albumPage = (() => {
     const u = new URL(address);
     if (u.origin !== origin) return false;
     if (albumUrl(address)) return albumUrl(location.href) === albumUrl(address);
+    const requested = searchRoute(u.pathname);
+    if (requested !== null) return requested === searchRoute(location.pathname);
     return u.pathname.replace(/\/$/, '') === path();
   }
 
@@ -370,7 +473,7 @@ const albumPage = (() => {
     }, 17000, () => issue, check, SearchReadError);
     if (ready.empty) return {items: [], tiles: 0, otherTypesOnly: ready.otherTypesOnly};
 
-    const items = new Map();
+    const items = new Map(), observed = new Map();
     let tiles = 0;
     let scroller = ready.first.parentElement;
     while (scroller && !(scroller.clientHeight && scroller.scrollHeight > scroller.clientHeight + 2 &&
@@ -380,7 +483,7 @@ const albumPage = (() => {
     await pause(150);
     for (let i = 0; i < 9; i++) {
       check();
-      matchesOnPage(document, row, items, ready.widgetOnly);
+      matchesOnPage(document, row, items, ready.widgetOnly, observed);
       // Capture a currently rendered href-less tile before it scrolls out of view.
       tiles = tilesFor(row, ready.widgetOnly).length;
       if (tiles || !scroller || i === 8) break;
@@ -390,7 +493,7 @@ const albumPage = (() => {
       await pause(350);
     }
     const tile = row.query && tiles === 1 ? tilesFor(row, ready.widgetOnly)[0] : null;
-    return {items: [...items.values()], tiles, widgetOnly: ready.widgetOnly, tileMetadata: tile ? searchMetadata(tile) : ''};
+    return {items: [...items.values()], observedCount: observed.size, observedTitles: [...observed.values()].slice(0, 12), tiles, widgetOnly: ready.widgetOnly, tileMetadata: tile ? searchMetadata(tile) : ''};
   }
 
   async function detail(item, row, check) {
@@ -410,5 +513,5 @@ const albumPage = (() => {
       soundtrack: /\boriginal\s+(?:(?:motion\s+picture|film|movie)\s+)?sound\s*track\b/i.test(data.actualTitle + ' ' + item.actualTitle), url: item.url};
   }
 
-  return {albumUrl, titleKey, searchUrl, samePage, search, detail, tilesFor, waitFor, SearchReadError};
+  return {albumUrl, titleKey, searchUrl, searchQueries, samePage, search, detail, tilesFor, waitFor, SearchReadError};
 })();
