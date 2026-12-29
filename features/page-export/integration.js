@@ -61,7 +61,7 @@
     if(l.kind==='workspace'){
       bar.setAttribute('role','tablist');bar.setAttribute('aria-label','Crate & Cue tools');bar.style.cssText='display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 8px;';l.parent.insertBefore(bar,l.workspace);
     }
-    const view=document.createElement('div');view.id='cue-page-export-tabpanel';view.setAttribute('role','tabpanel');view.setAttribute('aria-labelledby','cue-page-export-tab');view.hidden=true;view.style.cssText='min-width:0;width:100%;';
+    const view=document.createElement('div');view.id='cue-page-export-tabpanel';view.setAttribute('role','tabpanel');view.setAttribute('aria-labelledby','cue-page-export-tab');view.hidden=true;view.style.cssText='min-width:0;min-height:0;width:100%;max-width:100%;flex-shrink:0;';
     if(l.kind==='native')bar.after(view);else l.workspace.after(view);
     const instance=globalThis.CuePageExportView.mount(view);
     const button=(label,id)=>{const b=document.createElement('button');b.type='button';b.id=id;b.textContent=label;b.setAttribute('role','tab');b.setAttribute('aria-selected','false');b.style.cssText='font:inherit;cursor:pointer;padding:7px 10px;border:1px solid currentColor;border-radius:7px;background:transparent;color:inherit;white-space:nowrap;';return b;};
@@ -74,7 +74,7 @@
       if(active)return;active=true;
       for(const e of targets){saved.set(e,[e.style.getPropertyValue('display'),e.style.getPropertyPriority('display')]);e.style.setProperty('display','none','important');}
       for(const e of l.tabs||[]){selected.set(e,e.getAttribute('aria-selected'));if(e.hasAttribute('aria-selected'))e.setAttribute('aria-selected','false');}
-      if(tools)tools.setAttribute('aria-selected','false');tab.setAttribute('aria-selected','true');tab.style.fontWeight='700';tab.style.boxShadow='inset 0 -3px currentColor';view.hidden=false;instance.contextChanged();if(focus)instance.focus();
+      if(tools)tools.setAttribute('aria-selected','false');tab.setAttribute('aria-selected','true');tab.style.fontWeight='700';tab.style.boxShadow='inset 0 -3px currentColor';view.hidden=false;instance.contextChanged();instance.refreshLayout();if(focus)instance.focus();
     }
     function restore(){if(!active)return;active=false;instance.stop();view.hidden=true;for(const [e,[v,p]] of saved){if(v)e.style.setProperty('display',v,p);else e.style.removeProperty('display');}saved.clear();for(const [e,v] of selected){if(v===null)e.removeAttribute('aria-selected');else e.setAttribute('aria-selected',v);}selected.clear();if(tools)tools.setAttribute('aria-selected','true');tab.setAttribute('aria-selected','false');tab.style.fontWeight='';tab.style.boxShadow='';}
     tab.addEventListener('click',()=>select(true));
@@ -90,6 +90,7 @@
       if(open && (!visible || route!==lastPath || (playlist&&!wasPlaylist))){
         if(playlist)select(false);else if(active && route!==lastPath)restore();
       }
+      if(open&&active)instance.refreshLayout();
       visible=open;lastPath=route;wasPlaylist=playlist;return true;
     };
     sync();return {sync,tab};
@@ -102,4 +103,5 @@
   }
   globalThis.CuePageExportIntegration={refresh:tick};
   tick();setInterval(tick,750);
+  window.addEventListener('resize',tick);window.visualViewport?.addEventListener('resize',tick);
 })();
