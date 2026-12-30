@@ -1,13 +1,9 @@
-fix(workspace): register native YouTube Music tools in the shared extension shell
+feat(youtube): automate native playlist creation with explicit visibility
 
-- Replace shadow-DOM discovery with direct feature registration
-- Register shared provider runtime modules on supported music domains
-- Mount album collection, playlist builder, link queue and page export natively
-- Integrate global appearance and persistent floating geometry with the native shell
-- Isolate album and song checkpoints using worker-backed tab storage
-- Improve structured input, bounded matching and explicit review handling
-- Open native YouTube playlist actions without claiming unverified writes
-- Preserve existing Amazon collectors, importers and guided providers
-- Remove obsolete installer and discovery code paths
-- Add closed-shadow, provider, storage and release regression tests
-- Bump version to 1.1.0 and document clean installation and limitations
+- Add private, unlisted and public selection to the shared playlist builder
+- Validate native form fields and privacy before a single Create click
+- Confirm public and unlisted creation explicitly
+- Check sidebar evidence and persist uncertain submission checkpoints
+- Preserve guided destination selection and Amazon workflows
+- Add creation regression tests and bump release to 1.1.1
+- Update README, architecture and changelog

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.1 — Native YouTube playlist creation (2026-12-30)
+
+- Submit the native Create button with validated title, description and explicit privacy.
+- Provide Private, Unlisted and Public in the shared playlist builder; confirm shared visibility before submission.
+- Check for an exact newly visible sidebar title; distinguish observed creation from unverified submission.
+- Persist uncertain attempts and prevent repeated submissions within a tab session.
+- Preserve existing Amazon workflows and guided YouTube destination selection.
+- Update documentation and creation regression tests.
+
 ## 1.1.0 — Native workspace integration (2026-12-30)
 
 - Clean full-source distribution with the corrected Manifest V3 registration, no installer or discovery shim.

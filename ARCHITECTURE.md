@@ -1,4 +1,4 @@
-# Crate & Cue 1.1.0
+# Crate & Cue 1.1.1
 
 ## Native composition and boundaries
 
@@ -68,3 +68,7 @@ Apple account writes require MusicKit authorization and developer-token infrastr
 Run `node --test`, package the intended profile, and load a fresh extraction of that exact ZIP. Test signed-out and signed-in player navigation, marketplace and country paths, redirected share links, search punctuation, aliases, keyboard-only use, zoom and short viewports. Test storage clearing, closing a tab and starting a fresh profile. On Amazon, check interrupted navigation, public visibility confirmation, cancellation, retries and duplicate prevention on a disposable playlist. Check other tabs remain unchanged. For OAuth builds use provider test accounts and inspect private visibility after each write.
 
 See store/Code-review-and-research.md in the source for release evidence and policy references. YouTube API clients must address interface restrictions before any public rollout. Keep the connected build in development until the user interface is approved or the provider flow is moved entirely off the player page.
+
+## Native playlist creation (1.1.1)
+
+`src/providers/youtube-actions.js` owns native form recognition, input events, privacy selection and the single Create submission. The shared batch view passes a title, description and explicit visibility. An uncertain submission is checkpointed in the tab-scoped worker-backed session store before clicking Create; no automated retry is permitted. Sidebar observation is distinct from server confirmation. Destination selection and membership verification remain guided.

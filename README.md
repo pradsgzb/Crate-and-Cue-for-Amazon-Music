@@ -1,6 +1,6 @@
 # Crate & Cue — Album Finder & Playlist Builder
 
-**Version 1.1.0 — Native multi-provider workspace**
+**Version 1.1.1 — Native playlist creation and visibility controls**
 
 Crate & Cue is a Chrome Manifest V3 extension for collecting album URLs, building playlists from text, and exporting music metadata. It uses the current web player rather than downloading audio. The full source distribution contains everything needed to load the extension unpacked. No installer, previous patch, package-manager install, or build command is needed.
 
@@ -9,7 +9,7 @@ Crate & Cue is a Chrome Manifest V3 extension for collecting album URLs, buildin
 1. Export important queues and reports before removing an older installation. Back up your existing source separately. Uninstalling an extension can remove its stored preferences/history; Chrome reloads also clear its session storage.
 2. Extract the **complete release ZIP into an empty directory**. `manifest.json`, `background.js`, `app.js`, `panel.js`, `features/`, and `icons/` must be in that directory, not one level higher.
 3. Open `chrome://extensions/`, enable Developer mode, and disable or remove the previous Crate & Cue installation to prevent two panels running at once. Click **Load unpacked** and select the extracted directory containing `manifest.json`.
-4. Verify that Chrome displays **version 1.1.0**. Refresh every previously open music-player tab. Open YouTube Music (`https://music.youtube.com/`), then click the extension toolbar icon or press `Alt+Shift+M`.
+4. Verify that Chrome displays **version 1.1.1**. Refresh every previously open music-player tab. Open YouTube Music (`https://music.youtube.com/`), then click the extension toolbar icon or press `Alt+Shift+M`.
 5. YouTube Music must show **Album URLs · Playlist builder · Link queue · Page Export**. Amazon Music must show **Album URLs · Playlist creator · Link queue · Page Export**. All four use the native shared workspace. If the old two-tab YouTube UI remains, check that the previous installation is disabled, the selected unpacked directory is correct, and the tab was refreshed.
 
 For future updates, either replace the files in the same unpacked directory and reload the extension, or extract the complete release into a new empty directory and load it. Do not run old patch installers. Using the same installed extension ID/path helps preserve local history and appearance preferences; export important work before any upgrade. The source and generated runtime files are both included.
@@ -22,11 +22,11 @@ For future updates, either replace the files in the same unpacked directory and 
 | Automatic album URL collection | Existing collector | Native batch collector | Guided link queues |
 | Album/title/artist/year verification and review | Existing collector | Yes, when metadata is available | Guided |
 | Playlist input and queue | Existing importer | Native guided builder | Guided |
-| Native save/create actions | Existing importer | Native dialog preparation; user chooses destination and confirms | Provider UI manually |
+| Native save/create actions | Existing importer | Native creation with visibility selection; song destination and save confirmation guided | Provider UI manually |
 | Page Export (CSV, JSON, TXT, HTML) | Yes | Yes | Not implemented |
 | Link queue and local exports | Yes | Yes | Yes |
 
-YouTube Music is not advertised as unattended, server-confirmed playlist automation. The supplied captures document search rows, Action menu, Save to playlist menu item, guide/sidebar and New playlist form, but not the final playlist chooser or server success response. Native actions are deliberately user-confirmed. No login data, private API tokens or music files are captured. The optional publisher-only OAuth build remains separate; no OAuth configuration is required for this release.
+YouTube Music is not advertised as unattended, server-confirmed playlist automation. The supplied captures document search rows, Action menu, Save to playlist menu item, guide/sidebar and New playlist form, but not the final playlist chooser or server success response. Playlist creation is explicitly initiated in the extension; song saves are still user-confirmed. No login data, private API tokens or music files are captured. The optional publisher-only OAuth build remains separate; no OAuth configuration is required for this release.
 
 ## YouTube Music workflows
 
@@ -53,7 +53,7 @@ Album JSON arrays with `Album Name`, optional `Album Artist`/`Artist`, and `Year
 2. Click **Search current**. After the search results load, click **Read current results**. If needed, use **Broaden search** or **Scan all loaded sections**.
 3. Choose the correct recording. **Save to playlist** opens the selected song's native direct Save button or its row-specific triple-dot Action menu, then the native Save to playlist item. When the requested release year is not verified, **Review & save** requires explicit approval instead of silently accepting the candidate.
 4. The extension minimizes to make room for the native dialog. Select the intended destination in YouTube Music, verify that it was saved, then restore Crate & Cue with its restore button or toolbar icon. Click **Confirm saved & next**. This is a user-confirmed result, not a server-verified write. The next search is a separate action.
-5. **Create playlist** prepares the native New playlist form with title and optional description and attempts to select Private. The capture defaults to Public. Review privacy and click Create yourself. If the sidebar, form or privacy control is unavailable, open the native library/playlist form manually. A visible duplicate playlist name is rejected.
+5. Expand **Create playlist**, enter the title and optional description, select Private (default), Unlisted or Public, and click **Create playlist**. Public and Unlisted require an explicit confirmation. The provider adapter opens New playlist, fills the native fields, selects and verifies the requested visibility, and clicks the native Create button once. It reports a new exact title appearing in the sidebar as UI evidence, not a server verification of privacy. If that evidence is missing, the submission is marked unverified and is never automatically retried. Review the library before attempting another creation. A visible duplicate title is rejected; this is not a complete library-wide duplicate check. If a required native control is missing, the operation stops before submission.
 
 The song queue accepts JSON arrays of objects (`songName`, `artistName`, `year`) or an object containing `songs`. Header-based song CSV/TSV/Markdown tables use the existing common input parser. Song occurrences are preserved. Direct watch links can navigate to playback; if no supported row is rendered, use the native playback-page Save control manually. Do not treat a found track as a saved track. The final destination picker has not been independently validated and is not auto-clicked.
 
@@ -136,4 +136,10 @@ The Python browser checks require Playwright and Chromium (set `CHROMIUM_PATH` w
 
 ## Privacy and data
 
-All new batch/session data stays in Chrome storage, scoped by site and tab. Page Export reads the visible/mounted music DOM and does not send it to an external server. Native searches and playlist actions are requests to the music provider itself. Global appearance preferences are shared locally across sites. Data & help clears the selected site's existing storage; global theme preferences are independent. Exported files and native account playlists are separate. Support opens PayPal only on user request. No new Chrome permissions are introduced by 1.1.0.
+All new batch/session data stays in Chrome storage, scoped by site and tab. Page Export reads the visible/mounted music DOM and does not send it to an external server. Native searches and playlist actions are requests to the music provider itself. Global appearance preferences are shared locally across sites. Data & help clears the selected site's existing storage; global theme preferences are independent. Exported files and native account playlists are separate. Support opens PayPal only on user request. No new Chrome permissions are introduced by 1.1.1.
+
+## Remaining YouTube Music parity work
+
+Full automated song importing requires captures of the open Save to playlist destination chooser (including its entries and selected state), the result after saving, the duplicate-song response if any, and a populated destination playlist page including its header and song rows. Existing playlist visibility changes also require the native edit form and confirmation. No unattended bulk writes or existing-playlist visibility changes are claimed in this release.
+
+Creation regressions: `python tests/youtube-create-smoke.py` (synthetic form) or pass the local capture directory. The tests simulate native events and do not make real account writes.
