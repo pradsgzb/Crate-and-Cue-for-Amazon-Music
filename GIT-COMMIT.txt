@@ -1,9 +1,1 @@
-feat(youtube): automate native playlist creation with explicit visibility
-
-- Add private, unlisted and public selection to the shared playlist builder
-- Validate native form fields and privacy before a single Create click
-- Confirm public and unlisted creation explicitly
-- Check sidebar evidence and persist uncertain submission checkpoints
-- Preserve guided destination selection and Amazon workflows
-- Add creation regression tests and bump release to 1.1.1
-- Update README, architecture and changelog
+fix(youtube): create public playlists and follow the redirect

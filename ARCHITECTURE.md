@@ -1,8 +1,8 @@
-# Crate & Cue 1.1.1
+# Crate & Cue 1.2.2
 
 ## Native composition and boundaries
 
-`app.js` is the native composition root. It selects feature descriptors using provider capabilities, and `panel.js` mounts them directly inside the closed shadow root. `src/` contains the shared metadata/action adapter registry, scanning/export, batch and appearance modules. `build-release.cjs` generates the three runtime bundles loaded before `app.js`. No installer or DOM-discovery integration is used. Existing Amazon action modules remain compatibility implementations. See the current `README.md` for the supported capabilities and clean installation.
+`app.js` is the native composition root. It selects feature descriptors using provider capabilities, and `panel.js` mounts them directly inside the closed shadow root. `src/` contains the shared metadata/action adapter registry, scanning/export, batch and appearance modules. `build-release.cjs` generates the four runtime bundles loaded before `app.js`. No installer or DOM-discovery integration is used. Existing Amazon action modules remain compatibility implementations. See the current `README.md` for the supported capabilities and clean installation.
 
 The Chrome action determines whether to open the player panel or the extension guide. A list of exact HTTPS origins selects the adapter. The panel opens inside a closed shadow root in Chrome's isolated content-script world. A closed root reduces accidental access and CSS collisions. It is not a security boundary against the host page. Never ask users to enter passwords or tokens in the panel.
 
@@ -13,8 +13,9 @@ The Chrome action determines whether to open the player panel or the extension g
 | `features/guide/` | Prepare, deduplicate, select and resume rows. Copy URLs, export spreadsheet-safe CSV and create a script-free HTML link list. No access to a player's private APIs. |
 | `providers/apple.js` | On a user's click, request up to eight album or song suggestions from the Apple Search API. Restrict caller, type and hostname. Discard artwork and previews. |
 | `panel.js`, `ui/theme.js`, `ui/docking.js` | One panel with a service-specific palette, the player's computed font family and local fallbacks, keyboard movement, free positioning, snapping, minimize and restorable panes. |
-| `collector.js`, `album-page.js`, `features/albums/` | Full build's Amazon album resolver, candidate review and saved jobs. The free-text parser and labels are also used by guided queues. |
-| `features/playlists/` | Shared input parser and Full build's Amazon-specific destination, visibility, matching, verification, diagnostics and retry logic. |
+| `collector.js`, `album-page.js`, `features/albums/` | Shared album controller, candidate review and saved jobs. Amazon and YouTube implement separate search and detail readers. The free-text parser and labels are also used by guided queues. |
+| `features/playlists/` | Shared creator, input parsing, highlights and retries. The Amazon importer and diagnostics remain specific to Amazon. |
+| `features/youtube/workflows.js` | Generated YouTube album reader, playlist importer and controls. Loaded only on YouTube Music in the full build. |
 | `connected/` | Optional publisher builds. The worker stages validated same-service track links. An extension page reviews them and handles provider authorization and writes. Tokens never go to a content script. |
 | `scripts/package.py` | Builds an allowlisted ZIP. Excludes tests, documentation, development utilities and unconfigured account integrations. |
 
@@ -30,10 +31,10 @@ The Chrome action determines whether to open the player panel or the extension g
 | Output | Account writes | Required setup |
 | --- | --- | --- |
 | Store | None. The user saves links and makes changes in the player. | Build with `--guided-amazon`. Use the supplied Store listing and privacy notice. |
-| Full | Amazon after a public visibility warning; YouTube native dialog preparation, with user-confirmed destination and creation. | Default source build. Validate with an authorized test account. Review Amazon permissions before distribution. |
+| Full | Amazon public imports and YouTube native imports after a visibility and destination prompt. | Default source build. Validate with an authorized test account. Review Amazon permissions before distribution. |
 | Connected | Optional Spotify or YouTube private playlist creation from selected track links. | Separate publisher registration, production approval, revised disclosures, authorization tests and a new build. |
 
-Chrome's tab-specific session area contains draft text and progress. The worker removes those keys when a tab closes. Chrome clears session storage on extension reload and browser restart. Persistent extension storage holds layout settings and, for Amazon automation, album drafts, jobs and history. Clearing data acts on the current origin and this tab. Older copies left in the music website's own storage are not silently imported. Different marketplaces and different player tabs stay separate.
+Chrome's tab-specific session area contains draft text and progress. The worker removes those keys when a tab closes. Chrome clears session storage on extension reload and browser restart. Persistent extension storage holds layout settings and, for Amazon and YouTube automation, album drafts, jobs and history. Clearing data acts on the current origin and this tab. Older copies left in the music website's own storage are not silently imported. Different marketplaces and different player tabs stay separate.
 
 ## Optional account connections
 
@@ -69,6 +70,16 @@ Run `node --test`, package the intended profile, and load a fresh extraction of 
 
 See store/Code-review-and-research.md in the source for release evidence and policy references. YouTube API clients must address interface restrictions before any public rollout. Keep the connected build in development until the user interface is approved or the provider flow is moved entirely off the player page.
 
-## Native playlist creation (1.1.1)
+## YouTube Music workflows
 
-`src/providers/youtube-actions.js` owns native form recognition, input events, privacy selection and the single Create submission. The shared batch view passes a title, description and explicit visibility. An uncertain submission is checkpointed in the tab-scoped worker-backed session store before clicking Create; no automated retry is permitted. Sidebar observation is distinct from server confirmation. Destination selection and membership verification remain guided.
+The full build uses `mountAlbumCollector` with `youtubeAlbums`. The worker keeps one collector lease per origin and validates the job revision on every checkpoint. The shared controller owns retries, history and pause/resume. The reader uses the existing album title and edition rules with YouTube Music routes and headers. A full navigation resumes only the same tab’s album job.
+
+The shared playlist creator takes a service object containing provider settings, input extensions, a confirmation prompt and the import function. Amazon uses its original importer. YouTube runs in the initiating content script and opens one same-origin tab for searches, the native chooser and playlist reads. The worker identifies a live playlist owner by tab, document and run token. There is no cross-origin tab bridge or background account API.
+
+The importer checks an open playlist first, then sidebar matches and the playlist library. Automatic import and guided creation share `src/providers/youtube-library.js`. The helper opens `/library/playlists`, scans the contents grid, and uses the New playlist tile. The foreground confirmation covers the title and visibility. Public is the default for new playlists. After Create, the helper uses the playlist opened by native navigation, including same-document route changes. It waits for the expected title and rejects a changing ID, an ID already observed before creation or a conflicting visibility label. If the Library remains open, the helper selects the Playlists filter if inactive, finds the exact card in the grid and checks the opened ID and title. A stale grid permits one read-only refresh. The sidebar can lack playlist URLs and is never used as proof of creation.
+
+Name matching normalizes Unicode, whitespace and case. Where the chooser exposes IDs it checks the exact ID. It rejects ambiguous names, conflicting IDs, multiple controls, stale searches and incomplete initial playlist scans. A known selected option is never toggled off. An opt-in visibility edit requires the expected title and unchanged form fields before Save.
+
+Before a song selection or Create submission, the initiating tab stores a pending marker. A repeated uncertain save prompts for review. Missing picker evidence never causes an automatic second click. Final verification reads recording IDs from the destination song shelf, excluding recommendations. One delayed read is allowed for pending membership. Closing or navigating the controlling document stops further actions. The guided tools have separate checkpoints and retain manual row selection.
+
+The development tests use synthetic account controls and intercepted page fixtures. The unpacked extension still needs a signed-in smoke test whenever YouTube changes its player.

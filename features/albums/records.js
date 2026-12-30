@@ -9,6 +9,7 @@ const albumRecords = (() => {
   }
 
   function key(row) {
+    if (/^https:\/\//i.test(row.query)) return JSON.stringify([row.query.trim(), null]);
     const text = (row.query || row.title).normalize('NFKC').trim().replace(/\s+/gu, ' ').toLowerCase();
     return JSON.stringify([text, row.query ? null : Number(row.year)]);
   }

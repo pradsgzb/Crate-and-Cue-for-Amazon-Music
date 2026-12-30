@@ -134,49 +134,299 @@
 })();
 
 ;
-/* YouTube Music DOM adapter. No private API, network interception or credential access. */
+/* Read only links and metadata rendered by YouTube Music. */
 (() => {
   'use strict';
-  const registry=globalThis.CueProviders;
-  if(registry.list().includes('youtube'))return;
-  const itemSelector='ytmusic-responsive-list-item-renderer,ytmusic-two-row-item-renderer,ytmusic-card-shelf-renderer,ytmusic-playlist-panel-video-renderer,ytmusic-playlist-panel-video-wrapper-renderer';
-  const ignoreSelector='[hidden],[inert],ytmusic-search-box,ytmusic-guide-renderer,ytmusic-player-bar,ytmusic-player-page,ytmusic-popup-container,ytmusic-dialog,[role="dialog"],nav,footer';
-  const clean=v=>String(v??'').replace(/\s+/gu,' ').trim();
-  const text=e=>clean(e?.textContent)||clean(e?.getAttribute('title'))||clean(e?.getAttribute('aria-label'));
-  const all=(r,s)=>[...r.querySelectorAll(s)];
-  const supports=h=>h==='music.youtube.com';
-  function route(value,base){try{if(!value)return null;const u=new URL(value,new URL('/',base));if(u.protocol!=='https:'||u.username||u.password||!supports(u.hostname))return null;const origin=u.origin;const v=u.searchParams.get('v'),list=u.searchParams.get('list');let m;
-    if(u.pathname==='/watch'&&/^[\w-]{11}$/.test(v||''))return {type:'tracks',id:v,url:`${origin}/watch?v=${v}`};
-    if((m=u.pathname.match(/^\/browse\/(MPRE[\w-]+)$/)))return {type:'albums',id:m[1],url:`${origin}/browse/${m[1]}`};
-    if(u.pathname==='/playlist'&&/^[\w-]+$/.test(list||''))return {type:list.startsWith('OLAK5uy_')?'albums':'playlists',id:list,url:`${origin}/playlist?list=${list}`};
-    if((m=u.pathname.match(/^\/(?:channel|browse)\/(UC[\w-]+)$/)))return {type:'artists',id:m[1],url:`${origin}/channel/${m[1]}`};
-    return null;}catch{return null;}}
-  function visible(e){if(!e||e.closest(ignoreSelector))return false;for(let p=e;p?.nodeType===1;p=p.parentElement){const s=p.ownerDocument.defaultView.getComputedStyle(p);if(s.display==='none'||s.visibility==='hidden'||p.getAttribute('aria-hidden')==='true')return false;}return true;}
-  function scope(doc){return all(doc,'ytmusic-browse-response[page-type],ytmusic-search-page,main,[role="main"]').find(e=>visible(e)&&e.querySelector(itemSelector))||doc.body;}
-  function links(row,base){return all(row,'a[href]').map(el=>({el,info:route(el.getAttribute('href'),base)})).filter(x=>x.info);}
-  function extract(row,base){
-    const titleNode=row.querySelector('yt-formatted-string.title,.title-column .title, .title, #video-title');if(!titleNode)return null;
-    const title=text(titleNode);if(!title)return null;
-    const ls=links(row,base);const primary=ls.find(x=>titleNode.contains(x.el))||ls.find(x=>x.el.parentElement===row&&clean(x.el.getAttribute('aria-label'))===title)||ls.find(x=>x.el.matches('.thumbnail-link')&&clean(x.el.title)===title);
-    if(!primary||!['tracks','albums'].includes(primary.info.type))return null;
-    const meta=all(row,'.secondary-flex-columns yt-formatted-string,yt-formatted-string.subtitle,.subtitle,#subtitle,.fixed-columns yt-formatted-string').map(text).filter(Boolean).join(' • ');
-    if(/^(?:episode|podcast)\b/i.test(meta))return null;
-    const credits=ls.filter(x=>x.info.type==='artists'&&x!==primary&&text(x.el));let artists=[...new Set(credits.map(x=>text(x.el)))].join('; ');const subtitle=all(row,'.secondary-flex-columns yt-formatted-string,yt-formatted-string.subtitle,.subtitle').map(text).find(t=>/^(?:Song|Video|Album|Single|EP)\s*•/i.test(t));const stated=subtitle?.split('•')[1]?.trim();if(stated&&!/^(?:\d|[\d.]+[kmb]\s)/i.test(stated))artists=stated;
-    const album=ls.find(x=>x.info.type==='albums'&&x.info.id!==primary.info.id);
-    const page=route(base,base), isTrack=primary.info.type==='tracks';
-    const year=!isTrack?meta.match(/(?:^|[•\s])((?:19|20)\d{2})(?=\s*(?:•|$))/)?.[1]||'':'';
-    const number=text(row.querySelector('.index,#index,yt-formatted-string.index')).match(/^\d+$/)?.[0]||'';
-    const image=row.querySelector('ytmusic-thumbnail-renderer img[src],img[src]')?.getAttribute('src')||'';
-    const result={type:isTrack?'song':'album',releaseType:!isTrack?(meta.match(/^(Album|Single|EP)\b/i)?.[1]||''):'',title,artists,artistUrls:[...new Set(credits.map(x=>x.info.url))].join('; '),imageUrl:/^https:\/\//.test(image)?image:'',year,trackNumber:number,duration:meta.match(/(?:^|\s|•)(\d{1,3}:\d{2}(?::\d{2})?)(?=\s|•|$)/)?.[1]||'',audioQuality:''};
-    if(isTrack){Object.assign(result,{trackId:primary.info.id,songUrl:primary.info.url,songUrlSource:'page link',album:text(album?.el),albumId:album?.info.id||'',albumUrl:album?.info.url||''});if(!album&&page?.type==='albums'){result.albumId=page.id;result.albumUrl=page.url;result.album=sourceTitle(row.ownerDocument);}}
-    else Object.assign(result,{albumId:primary.info.id,albumUrl:primary.info.url,trackCount:meta.match(/(\d+)\s+(?:songs|tracks)/i)?.[1]||''});
+  const registry = globalThis.CueProviders;
+  if (registry.list().includes('youtube')) return;
+  const itemSelector =
+    'ytmusic-responsive-list-item-renderer,ytmusic-two-row-item-renderer,ytmusic-card-shelf-renderer,ytmusic-playlist-panel-video-renderer,ytmusic-playlist-panel-video-wrapper-renderer';
+  const ignoreSelector =
+    '[hidden],[inert],[aria-hidden="true"],ytmusic-search-box,ytmusic-guide-renderer,ytmusic-player-bar,ytmusic-player-page,ytmusic-popup-container,ytmusic-dialog,[role="dialog"],nav,footer';
+  const headerSelector =
+    'ytmusic-responsive-header-renderer,ytmusic-detail-header-renderer,ytmusic-editable-playlist-detail-header-renderer,ytmusic-immersive-header-renderer';
+  const clean = (v) =>
+    String(v ?? '')
+      .replace(/\s+/gu, ' ')
+      .trim();
+  const text = (e) =>
+    clean(e?.textContent) || clean(e?.getAttribute('title')) || clean(e?.getAttribute('aria-label'));
+  const all = (r, s) => [...r.querySelectorAll(s)];
+  const supports = (h) => h === 'music.youtube.com';
+  function route(value, base) {
+    try {
+      if (!value) return null;
+      const u = new URL(value, new URL('/', base));
+      if (u.origin !== 'https://music.youtube.com' || u.username || u.password) return null;
+      const origin = u.origin,
+        path = u.pathname.replace(/\/$/, '');
+      const v = u.searchParams.get('v'),
+        list = u.searchParams.get('list');
+      let m;
+      if (path === '/watch' && /^[\w-]{11}$/.test(v || ''))
+        return { type: 'tracks', id: v, url: origin + '/watch?v=' + v };
+      if ((m = path.match(/^\/browse\/(MPRE[\w-]+)$/)))
+        return { type: 'albums', id: m[1], url: origin + '/browse/' + m[1] };
+      const id = path === '/playlist' ? list : path.match(/^\/browse\/VL([\w-]+)$/)?.[1];
+      if (/^[\w-]+$/.test(id || ''))
+        return {
+          type: id.startsWith('OLAK5uy_') ? 'albums' : 'playlists',
+          id,
+          url: origin + '/playlist?list=' + id,
+        };
+      if ((m = path.match(/^\/(?:channel|browse)\/(UC[\w-]+)$/)))
+        return { type: 'artists', id: m[1], url: origin + '/channel/' + m[1] };
+      return null;
+    } catch {
+      return null;
+    }
+  }
+  function visible(e) {
+    if (!e || e.closest(ignoreSelector)) return false;
+    for (let p = e; p?.nodeType === 1; p = p.parentElement) {
+      const style = p.ownerDocument.defaultView.getComputedStyle(p);
+      if (style.display === 'none' || style.visibility === 'hidden') return false;
+    }
+    return true;
+  }
+  function scope(doc) {
+    const roots = all(doc, 'ytmusic-browse-response,ytmusic-search-page,main,[role="main"]').filter(visible);
+    const searching = doc.location?.pathname === '/search';
+    return (
+      roots.find(
+        (e) =>
+          e.matches(searching ? 'ytmusic-search-page' : 'ytmusic-browse-response') &&
+          e.querySelector(itemSelector + ',' + headerSelector)
+      ) ||
+      roots.find((e) => e.querySelector(itemSelector)) ||
+      doc.body
+    );
+  }
+  function header(doc) {
+    return all(doc, headerSelector).find((e) => visible(e) && e.querySelector('h1,.title,#title')) || null;
+  }
+  function sourceTitle(doc) {
+    const h = header(doc);
+    return text(h?.querySelector('h1') || h?.querySelector('yt-formatted-string.title,.title,#title'));
+  }
+  // Many playlist rows expose only a thumbnail, without a watch anchor.
+  // Only accept the official per-video thumbnail path, never album artwork.
+  function thumbnailId(row) {
+    const ids = new Set();
+    for (const img of row.querySelectorAll('img[src]')) {
+      try {
+        const u = new URL(img.getAttribute('src'));
+        if (u.protocol !== 'https:' || !/^i(?:[1-4])?\.ytimg\.com$/.test(u.hostname)) continue;
+        const id = u.pathname.match(/^\/vi(?:_webp)?\/([\w-]{11})\//)?.[1];
+        if (id) ids.add(id);
+      } catch {
+        /* Non-URL placeholders */
+      }
+    }
+    return ids.size === 1 ? [...ids][0] : '';
+  }
+  function watchEntry(doc, id) {
+    if (route(doc.location.href, doc.location.href)?.id !== id) return null;
+    const bar = doc.querySelector('ytmusic-player-bar');
+    if (!bar || bar.closest('[hidden],[inert]') || !bar.getClientRects().length) return null;
+    const titleNode = bar.querySelector('.title,#title');
+    const title = text(titleNode);
+    const info = route(titleNode?.querySelector('a[href]')?.getAttribute('href'), doc.location.href);
+    const active = info?.type === 'tracks' ? info.id : thumbnailId(bar);
+    if (!title || active !== id) return null;
+    return {
+      element: bar,
+      record: {
+        type: 'song',
+        trackId: id,
+        title,
+        artists: text(bar.querySelector('.byline,.subtitle')),
+        songUrl: 'https://music.youtube.com/watch?v=' + id,
+      },
+    };
+  }
+  function extract(row, base) {
+    const owned = (sel) => all(row, sel).filter((el) => el.closest(itemSelector) === row);
+    const titleNode = owned(
+      'yt-formatted-string.title,.title-column .title,.title,#video-title,yt-formatted-string#title'
+    )[0];
+    const title = text(titleNode);
+    if (!title) return null;
+    const ls = owned('a[href]')
+      .map((el) => ({ el, info: route(el.getAttribute('href'), base) }))
+      .filter((x) => x.info);
+    let primary =
+      ls.find((x) => titleNode.contains(x.el) || x.el.contains(titleNode)) ||
+      ls.find((x) => x.el.parentElement === row && clean(x.el.getAttribute('aria-label')) === title) ||
+      ls.find((x) => x.el.matches('.thumbnail-link') && clean(x.el.title) === title);
+    let thumbnail = false;
+    if (!primary) {
+      const tracks = ls.filter((x) => x.info.type === 'tracks');
+      if (new Set(tracks.map((t) => t.info.id)).size === 1) primary = tracks[0];
+      else {
+        const explicit =
+          row.getAttribute('video-id') ||
+          row.getAttribute('data-video-id') ||
+          owned('[video-id]')[0]?.getAttribute('video-id');
+        const id =
+          explicit ||
+          (!tracks.length && !row.querySelector('ytmusic-responsive-list-item-renderer') && thumbnailId(row));
+        thumbnail = Boolean(id && !explicit);
+        if (/^[\w-]{11}$/.test(id || '')) primary = { info: route('/watch?v=' + id, base) };
+      }
+    }
+    if (!primary || !['tracks', 'albums'].includes(primary.info.type)) return null;
+    const cols = owned(
+      '.secondary-flex-columns yt-formatted-string,yt-formatted-string.subtitle,.subtitle,#subtitle,.fixed-columns yt-formatted-string,.secondary-flex-columns .flex-column,.flex-column:not(.title),.duration'
+    );
+    const fields = [
+      ...new Set(
+        cols
+          .filter((e) => !e.contains(titleNode))
+          .map(text)
+          .filter(Boolean)
+      ),
+    ];
+    const parts = fields.flatMap((v) => v.split(/\s*[•·]\s*/)).filter(Boolean);
+    const meta = parts.join(' • ');
+    if (/^(?:episode|podcast)\b/i.test(meta)) return null;
+    const isTrack = primary.info.type === 'tracks';
+    const type = parts.find((p) => /^(song|video|album|single|ep|music video)$/i.test(p)) || '';
+    const credits = ls.filter((x) => x.info.type === 'artists' && text(x.el));
+    let artists = [...new Set(credits.map((x) => text(x.el)))].join('; ');
+    const album = ls.find((x) => x.info.type === 'albums' && x.info.id !== primary.info.id);
+    const stated = parts[0] === type ? parts[1] : parts[0];
+    if (
+      stated &&
+      !/^(?:(?:19|20)\d\d$|\d+:|[\d.,]+[kmb]?\s+(?:plays?|views?|songs?|tracks?|likes?)|explicit$)/i.test(
+        stated
+      ) &&
+      stated !== text(album?.el) &&
+      (!artists || credits.some((c) => stated.includes(text(c.el))))
+    )
+      artists = stated;
+    const years = [
+      ...new Set(parts.filter((p) => /^(?:19|20)\d{2}$/.test(p) && p !== artists && p !== text(album?.el))),
+    ];
+    const year = years.length === 1 ? years[0] : '';
+    const number =
+      text(row.querySelector('.index,#index,yt-formatted-string.index')).match(/^\d+$/)?.[0] || '';
+    const image =
+      row.querySelector('ytmusic-thumbnail-renderer img[src],img[src]')?.getAttribute('src') || '';
+    const result = {
+      type: isTrack ? 'song' : 'album',
+      releaseType: type,
+      title,
+      artists,
+      artistUrls: [...new Set(credits.map((x) => x.info.url))].join('; '),
+      imageUrl: /^https:\/\//.test(image) ? image : '',
+      year,
+      trackNumber: number,
+      duration: parts.find((v) => /^\d{1,3}:\d{2}(?::\d{2})?$/.test(v)) || '',
+      audioQuality: '',
+    };
+    if (isTrack) {
+      Object.assign(result, {
+        trackId: primary.info.id,
+        songUrl: primary.info.url,
+        songUrlSource: primary.el ? 'page link' : thumbnail ? 'video thumbnail' : 'row video ID',
+        album: text(album?.el),
+        albumId: album?.info.id || '',
+        albumUrl: album?.info.url || '',
+      });
+      const page = route(base, base);
+      if (!album && page?.type === 'albums')
+        Object.assign(result, {
+          albumId: page.id,
+          albumUrl: page.url,
+          album: sourceTitle(row.ownerDocument),
+        });
+    } else
+      Object.assign(result, {
+        albumId: primary.info.id,
+        albumUrl: primary.info.url,
+        trackCount: meta.match(/(\d+)\s+(?:songs|tracks)/i)?.[1] || '',
+      });
     return result;
   }
-  function snapshot(doc=document,base=doc.location.href){const root=scope(doc);return all(root,itemSelector).filter(visible).map(element=>({element,record:extract(element,base)})).filter(x=>x.record);}
-  function sourceTitle(doc){return text(doc.querySelector('ytmusic-responsive-header-renderer .title,ytmusic-detail-header-renderer .title,ytmusic-editable-playlist-detail-header-renderer .title'));}
-  function isPlaylist(doc){const u=new URL(doc.location.href);return u.pathname==='/playlist'&&!String(u.searchParams.get('list')).startsWith('OLAK5uy_')||u.pathname.startsWith('/browse/VL');}
-  function warnings(doc){const out=[];if(doc.querySelector('ytmusic-continuation-item-renderer,ytmusic-shelf-renderer #more-button,ytmusic-carousel-shelf-renderer #next-button'))out.push('Additional results may be available in other search filters or sections. Open the desired filter and scan again.');return out;}
-  registry.register({id:'youtube',name:'YouTube Music',supports,route,scope,snapshot,extract,itemSelector,ignoreSelector,sourceTitle,isPlaylist,warnings,searchUrl:q=>`https://music.youtube.com/search?q=${encodeURIComponent(q)}`});
+  // The two-column layout contains the saved shelf and a separate
+  // Suggestions shelf with fully playable rows and Save buttons.
+  function memberShelf(el) {
+    if (
+      el.closest(
+        'ytmusic-carousel-shelf-renderer,ytmusic-shelf-renderer,[data-section="recommendations"],ytmusic-playlist-filter-search-shelf'
+      )
+    )
+      return null;
+    return el.closest('ytmusic-playlist-shelf-renderer');
+  }
+  function playlistCount(doc) {
+    const h = header(doc);
+    if (!h) return null;
+    const fields = all(h, '.second-subtitle,.subtitle,.metadata-line,#subtitle').filter(visible);
+    for (const field of fields) {
+      const value = clean(field.textContent);
+      const count = value.match(/(?:^|[•·])\s*(\d{1,3}(?:,\d{3})+|\d+)\s+(?:tracks?|songs?|videos?)\b/i);
+      if (count) return Number(count[1].replaceAll(',', ''));
+      if (/(?:^|[•·])\s*no (?:songs?|tracks?|videos?)\b/i.test(value)) return 0;
+    }
+    return null;
+  }
+  function playlistContext(row, base) {
+    const anchor = row.querySelector(
+      '.title-column .title a[href],yt-formatted-string.title a[href],a.title[href]'
+    );
+    const href = anchor?.getAttribute('href');
+    if (route(href, base)?.type !== 'tracks') return '';
+    return new URL(href, new URL('/', base)).searchParams.get('list') || '';
+  }
+  function snapshot(doc = document, base = doc.location.href) {
+    const root = scope(doc);
+    const playlist =
+      isPlaylist(doc) &&
+      (all(root, 'ytmusic-playlist-shelf-renderer').some(visible) ||
+        all(
+          doc,
+          'ytmusic-two-column-browse-results-renderer[is-playlist-detail-page],ytmusic-editable-playlist-detail-header-renderer'
+        ).some(visible));
+    return all(root, itemSelector)
+      .filter((el) => visible(el) && (!playlist || memberShelf(el)))
+      .map((element) => ({ element, record: extract(element, base) }))
+      .filter((x) => x.record);
+  }
+  function isPlaylist(doc) {
+    return route(doc.location.href, doc.location.href)?.type === 'playlists';
+  }
+  function warnings(doc) {
+    return doc.querySelector(
+      'ytmusic-continuation-item-renderer,ytmusic-shelf-renderer #more-button,ytmusic-carousel-shelf-renderer #next-button'
+    )
+      ? [
+          'Additional results may be available in other search filters or sections. Open the desired filter and scan again.',
+        ]
+      : [];
+  }
+  registry.register({
+    id: 'youtube',
+    name: 'YouTube Music',
+    supports,
+    route,
+    scope,
+    snapshot,
+    extract,
+    itemSelector,
+    ignoreSelector,
+    header,
+    sourceTitle,
+    isPlaylist,
+    warnings,
+    visible,
+    watchEntry,
+    memberShelf,
+    playlistCount,
+    playlistContext,
+    searchUrl: (q) => 'https://music.youtube.com/search?q=' + encodeURIComponent(q),
+  });
 })();
 
 ;
@@ -203,12 +453,12 @@
   function referencedAlbums(rows){const map=new Map(); for(const r of rows){if(r.type==='album'){map.set(r.albumId,merge(map.get(r.albumId)||{},r));continue;}if(!r.albumId||!r.albumUrl)continue;const old=map.get(r.albumId)||{};map.set(r.albumId,merge(old,{type:'album',title:r.album,albumId:r.albumId,albumUrl:r.albumUrl,imageUrl:r.imageUrl}));}return [...map.values()];}
   function choose(rows,mode='auto') {if(mode==='referenced')return referencedAlbums(rows);if(mode==='songs')return rows.filter(r=>r.type==='song');if(mode==='albums')return rows.filter(r=>r.type==='album');return rows;}
   const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-  async function scan({doc=document,deep=true,signal,onProgress=()=>{},maxSteps=180,waitMs=400,stablePasses=4}={}) {
+  async function scan({doc=document,deep=true,signal,onProgress=()=>{},maxSteps=180,waitMs=400,stablePasses=4,include=()=>true}={}) {
     const base=doc.location.href, provider=providerFor(base);if(!provider)throw Error('Unsupported music provider');const ITEM=provider.itemSelector,IGNORE=provider.ignoreSelector;const map=new Map(), original=new Map(), done=new Set(), warnings=[];
     let steps=0, cancelled=false, changed=false, limited=false;
     const pageStill=()=>doc.location.href===base;
     const stop=()=>{if(signal?.aborted)cancelled=true;if(!pageStill())changed=true;return cancelled||changed;};
-    const collect=()=>{if(stop())return [];const items=snapshot(doc,base);add(map,items);onProgress({songs:[...map.values()].filter(x=>x.type==='song').length,albums:[...map.values()].filter(x=>x.type==='album').length,steps});return items;};
+    const collect=()=>{if(stop())return [];const items=snapshot(doc,base).filter(include);add(map,items);onProgress({songs:[...map.values()].filter(x=>x.type==='song').length,albums:[...map.values()].filter(x=>x.type==='album').length,steps});return items;};
     function axes(items){
       const result=new Map();const page=doc.scrollingElement;
       const check=el=>{if(!el||el.closest(IGNORE))return;const s=doc.defaultView.getComputedStyle(el);const list=[];if((el===page||/auto|scroll/.test(s.overflowY))&&el.clientHeight>0&&el.scrollHeight>el.clientHeight+4)list.push('y');if((el===page||/auto|scroll/.test(s.overflowX))&&el.clientWidth>0&&el.scrollWidth>el.clientWidth+4)list.push('x');if(list.length)result.set(el,list);};
@@ -218,7 +468,7 @@
     }
     function save(el){if(!original.has(el))original.set(el,{top:el.scrollTop,left:el.scrollLeft,behavior:el.style.scrollBehavior});el.style.scrollBehavior='auto';}
     try {
-      let items=snapshot(doc,base);const firstItems=items;
+      let items=snapshot(doc,base).filter(include);const firstItems=items;
       if(deep&&!stop()){
         const initial=axes(items);let moved=false;
         for(const [el,list] of initial){if(list.includes('y') && el.scrollTop>0){save(el);el.scrollTop=0;moved=true;}}
@@ -255,7 +505,7 @@
     if(cancelled)warnings.push('Scan stopped. Results may be partial.');if(changed)warnings.push('Page changed during scan. Only records from the original page are retained.');if(limited)warnings.push('Scroll limit reached. Results may be partial.');
     if(!deep)warnings.push('Current loaded items only; lazy-loaded items were not requested.');
     if(!rows.length)warnings.push('No supported song or album entries detected. Open a music list and scan again.');
-    return {rows,warnings,sourceUrl:base,sourceTitle:provider.sourceTitle?.(doc)||doc.title||provider.name,steps};
+    return {rows,warnings,limited,changed,cancelled,sourceUrl:base,sourceTitle:provider.sourceTitle?.(doc)||doc.title||provider.name,steps};
   }
   const columns={type:'Type',releaseType:'Release type',title:'Title',artists:'Artist / credit',trackNumber:'Track number',album:'Album',duration:'Duration',audioQuality:'Audio quality',songUrl:'Song URL',songUrlSource:'Song URL source',albumUrl:'Album URL',trackId:'Track ID',albumId:'Album ID',artistUrls:'Artist URLs',imageUrl:'Cover image URL',year:'Release year',trackCount:'Track count'};
   function csv(rows,keys){const quote=v=>{let s=String(v??'');if(/^[\s\uFEFF]*[=+\-@]/.test(s)||/^[\t\r\n]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};return '\uFEFF'+[keys.map(k=>quote(columns[k])).join(','),...rows.map(r=>keys.map(k=>quote(r[k])).join(','))].join('\r\n');}
@@ -266,88 +516,606 @@
 })();
 
 ;
-/* Native YouTube Music action adapter. All account writes require an explicit user action. */
+/* Native YouTube Music controls. All writes follow a confirmed user action.
+   A helper document may belong to the separate, same-origin verification tab. */
 (() => {
   'use strict';
-  if(globalThis.CueProviderActions?.has('youtube'))return;
-  const clean=v=>String(v??'').normalize('NFKC').replace(/\s+/gu,' ').trim();
-  const visible=e=>!!e?.isConnected&&!!e.getClientRects().length&&!e.closest('[hidden],[inert]')&&getComputedStyle(e).visibility!=='hidden'&&!e.disabled&&e.getAttribute('aria-disabled')!=='true';
-  const all=(r,s)=>[...r.querySelectorAll(s)].filter(visible);
-  const unique=(r,s,description)=>{const a=all(r,s);if(a.length!==1)throw Error(`Expected one ${description}; found ${a.length}. No further action taken.`);return a[0];};
-  const wait=async(fn,ms=6500)=>{const until=performance.now()+ms;while(performance.now()<until){const value=fn();if(value)return value;await new Promise(r=>setTimeout(r,100));}throw Error('The expected native control did not appear. Inspect the player and retry manually.');};
-  const setInput=(input,value)=>{const proto=input.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(proto,'value').set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true,composed:true}));input.dispatchEvent(new Event('change',{bubbles:true,composed:true}));};
-  const adapter=()=>globalThis.CueProviders.get('music.youtube.com');
-  let busy=false;
-  async function exclusive(fn){if(busy)throw Error('A native action is already in progress.');busy=true;try{return await fn();}finally{busy=false;}}
-  async function openSave(record){return exclusive(async()=>{
-    const matches=adapter().snapshot(document).filter(x=>x.record.type===record.type&&(record.type==='album'?x.record.albumId===record.albumId:x.record.trackId===record.trackId));
-    const entry=matches.find(x=>visible(x.element));if(!entry)throw Error('The selected result is no longer on this page. Search again.');
-    const row=entry.element, direct=all(row,'button[aria-label="Save to playlist" i]');
-    if(direct.length===1){direct[0].click();return 'Save dialog requested. Choose the intended playlist in YouTube Music.';}
-    if(all(document,'ytmusic-menu-popup-renderer [role="menuitem"]').length)throw Error('Close the existing native menu before retrying.');
-    const menu=unique(row,'ytmusic-menu-renderer button[aria-label="Action menu" i]','action menu');menu.click();
-    const save=await wait(()=>{const found=all(document,'ytmusic-menu-popup-renderer [role="menuitem"][aria-label="Save to playlist" i],ytmusic-menu-navigation-item-renderer[role="menuitem"][aria-label="Save to playlist" i]');if(found.length>1)throw Error('Multiple Save to playlist controls are open.');return found[0];});
-    save.click();return 'Save dialog requested. Choose the intended playlist in YouTube Music.';
-  });}
-  const privacyValues=Object.freeze({private:'Private',unlisted:'Unlisted',public:'Public'});
-  const nameKey=name=>clean(name).toLowerCase();
-  const guideTitles=()=>all(document,'ytmusic-guide-entry-renderer .title');
-  const matchingGuides=name=>guideTitles().filter(e=>nameKey(e.textContent)===nameKey(name));
-  const pendingKey='provider.youtube.createPending.v1';
-  // Keep uncertain writes across page navigation. Never automatically resubmit.
-  const pending=new Set();
-  function pendingNames(){
-    if(typeof cueSession!=='undefined'&&cueSession){
-      const raw=cueSession.getItem(pendingKey);
-      if(raw){const values=JSON.parse(raw);if(!Array.isArray(values))throw Error('Invalid creation checkpoint. Review existing playlists before retrying.');for(const value of values)pending.add(value);}
+  if (globalThis.CueProviderActions?.has('youtube')) return;
+  const adapter = () => globalThis.CueProviders.get('music.youtube.com');
+  const clean = (v) =>
+    String(v ?? '')
+      .normalize('NFKC')
+      .replace(/\s+/gu, ' ')
+      .trim();
+  const key = (v) => clean(v).toLowerCase();
+  const visible = (e) =>
+    Boolean(
+      e?.isConnected &&
+      e.getClientRects().length &&
+      !e.closest('[hidden],[inert],[aria-hidden="true"]') &&
+      e.ownerDocument.defaultView.getComputedStyle(e).visibility !== 'hidden'
+    );
+  const enabled = (e) => visible(e) && !e.disabled && !e.closest('[disabled],[aria-disabled="true"]');
+  const all = (r, s) => [...r.querySelectorAll(s)].filter(visible);
+  const label = (e) => clean(e.getAttribute('aria-label') || e.getAttribute('title') || e.textContent);
+  const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+  const noop = () => {};
+  const one = (list, what) => {
+    if (list.length > 1) throw Error('Multiple ' + what + ' found. Resolve the ambiguity in YouTube Music.');
+    return list[0];
+  };
+  const required = (list, what) => {
+    const el = one(list, what);
+    if (!el) throw Error('Missing ' + what + '. Check the YouTube Music page.');
+    return el;
+  };
+  async function wait(fn, ms = 7000, check = noop, what = 'native control') {
+    const until = Date.now() + ms;
+    do {
+      check();
+      const value = fn();
+      if (value) return value;
+      await delay(125);
+    } while (Date.now() < until);
+    check();
+    throw Error('YouTube Music did not show the expected ' + what + '.');
+  }
+  function click(e, check = noop) {
+    check();
+    if (!enabled(e)) throw Error('The requested control is unavailable. Check the player.');
+    e.click();
+  }
+  function setInput(input, value) {
+    const w = input.ownerDocument.defaultView;
+    const proto =
+      input.tagName === 'TEXTAREA' ? w.HTMLTextAreaElement.prototype : w.HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, 'value').set.call(input, value);
+    for (const type of ['input', 'change'])
+      input.dispatchEvent(new w.Event(type, { bubbles: true, composed: true }));
+  }
+  let busy = false;
+  async function exclusive(fn) {
+    if (busy) throw Error('Another YouTube Music action is in progress.');
+    busy = true;
+    try {
+      return await fn();
+    } finally {
+      busy = false;
+    }
+  }
+  function chip(doc, kind) {
+    const title =
+      kind === 'album' ? /^(?:albums|show albums? results)$/i : /^(?:songs|show songs? results)$/i;
+    return all(
+      doc,
+      'ytmusic-chip-cloud-chip-renderer,yt-chip-cloud-chip-renderer,ytmusic-chip-cloud-renderer [role="tab"]'
+    )
+      .map((e) => e.querySelector('a,button,[role="tab"]') || e)
+      .find((e) => enabled(e) && (title.test(label(e)) || title.test(clean(e.textContent))));
+  }
+  function filter(doc, kind, check = noop) {
+    const el = chip(doc, kind);
+    if (!el || el.closest('[aria-selected="true"],[aria-pressed="true"],[selected]')) return false;
+    click(el, check);
+    return true;
+  }
+  async function waitForResults(doc, kind, check = noop, afterClick = false) {
+    const start = Date.now();
+    if (afterClick) await delay(600);
+    let last = '',
+      stable = 0;
+    try {
+      await wait(
+        () => {
+          const rows = adapter()
+            .snapshot(doc)
+            .map((x) => x.record);
+          const ready = rows.some((r) => r.type === kind);
+          const empty = all(
+            doc,
+            'ytmusic-message-renderer,ytmusic-background-promo-renderer,[role="status"],.no-results'
+          ).some((e) => /no (?:search )?results|couldn.t find|nothing found/i.test(e.textContent));
+          if (!empty && !ready && (!rows.length || Date.now() - start < 1800)) return false;
+          const ids = JSON.stringify(rows.map((r) => [r.trackId || r.albumId, r.artists, r.year]));
+          stable = ids === last ? stable + 1 : 0;
+          last = ids;
+          return stable >= 3;
+        },
+        10000,
+        check,
+        kind + ' results'
+      );
+    } catch (e) {
+      check();
+      if (kind === 'album' && typeof albumPage !== 'undefined')
+        throw new albumPage.SearchReadError(e.message);
+      throw e;
+    }
+  }
+
+  const pickerSelector =
+    'ytmusic-add-to-playlist-renderer,ytmusic-playlist-add-to-renderer,ytmusic-add-to-playlist-dialog-renderer';
+  const optionSelector = 'ytmusic-playlist-add-to-option-renderer,ytmusic-add-to-playlist-option-renderer';
+  function picker(doc) {
+    const options = all(doc, optionSelector);
+    const roots = new Set(
+      options
+        .map((e) => e.closest(pickerSelector) || e.closest('tp-yt-paper-dialog,[role="dialog"]'))
+        .filter(Boolean)
+    );
+    return one([...roots], 'playlist choosers') || one(all(doc, pickerSelector), 'playlist choosers');
+  }
+  // A captured listbox may be mounted directly or inside the popup renderer.
+  const popup =
+    'ytmusic-menu-popup-renderer, tp-yt-paper-listbox.ytmusic-menu-popup-renderer[role="menu"], tp-yt-paper-listbox[role="menu"][activate-event="ytmusic-menu-item-activated-internal"]';
+  function saveMenuItem(doc, trackId) {
+    const controls = all(
+      doc,
+      '[role="menuitem"],ytmusic-menu-navigation-item-renderer,ytmusic-menu-service-item-renderer'
+    ).filter(
+      (e) =>
+        e.closest(popup) &&
+        (/^save to playlist$/i.test(label(e)) || /^save to playlist$/i.test(clean(e.textContent)))
+    );
+    const item = one(
+      controls.filter((e) => !controls.some((child) => child !== e && e.contains(child))),
+      'Save to playlist items'
+    );
+    if (!item) return;
+    const menu = item.closest(popup);
+    // The Save item has no href. Its sibling Start mix and song credits
+    // actions can confirm which recording owns this popup.
+    for (const link of menu.querySelectorAll('a[href]')) {
+      const owner = link.closest('[role="menuitem"]');
+      if (!owner) continue;
+      const href = link.getAttribute('href');
+      let id;
+      if (/^start mix$/i.test(label(owner))) {
+        const info = adapter().route(href, doc.location.href);
+        if (info?.type === 'tracks') id = info.id;
+      } else if (/^view song credits$/i.test(label(owner))) {
+        id = href.match(/(?:^|\/)browse\/MPTC([\w-]{11})(?:[?#]|$)/)?.[1];
+      }
+      if (id && id !== trackId)
+        throw Error('The open Action menu belongs to another recording. Save cancelled.');
+    }
+    return item;
+  }
+  async function requestSave(record, doc, check) {
+    if (record.type !== 'song' || !record.trackId) throw Error('Choose a song with a recording ID.');
+    if (picker(doc) || all(doc, popup).length)
+      throw Error('Close the existing YouTube Music menu or chooser first.');
+    const mounted = () =>
+      adapter()
+        .snapshot(doc)
+        .filter((x) => x.record.trackId === record.trackId && visible(x.element));
+    const watch = adapter().watchEntry(doc, record.trackId);
+    let matches = mounted();
+    if (!matches.length && !watch && doc.location.pathname === '/search') {
+      let scroller = adapter().snapshot(doc)[0]?.element.parentElement;
+      while (
+        scroller &&
+        !(
+          scroller.clientHeight &&
+          scroller.scrollHeight > scroller.clientHeight + 4 &&
+          /auto|scroll/.test(doc.defaultView.getComputedStyle(scroller).overflowY)
+        )
+      )
+        scroller = scroller.parentElement;
+      scroller = scroller || doc.scrollingElement;
+      for (let i = 0; i < 30 && !matches.length; i++) {
+        check();
+        const before = scroller.scrollTop;
+        scroller.scrollTop += Math.max(1, scroller.clientHeight * 0.7);
+        if (scroller.scrollTop === before) break;
+        await delay(220);
+        matches = mounted();
+      }
+    }
+    const row =
+      watch?.element ||
+      matches.find((x) =>
+        x.element.querySelector('ytmusic-menu-renderer,button[aria-label="Save to playlist" i]')
+      )?.element ||
+      matches[0]?.element;
+    if (!row) throw Error('The selected recording is no longer on this page. Search again.');
+    const owned = (s) =>
+      all(row, s).filter((el) =>
+        watch ? !el.closest(adapter().itemSelector) : el.closest(adapter().itemSelector) === row
+      );
+    row.scrollIntoView({ block: 'center', inline: 'nearest' });
+    // Hover-only overflow menus become available as the row comes into view.
+    row.dispatchEvent(new doc.defaultView.MouseEvent('mouseover', { bubbles: true, composed: true }));
+    await delay(100);
+    const verifyRow = () => {
+      check();
+      if (
+        !visible(row) ||
+        (watch
+          ? adapter().watchEntry(doc, record.trackId)?.element !== row
+          : adapter().extract(row, doc.location.href)?.trackId !== record.trackId)
+      )
+        throw Error('Recording changed before opening Save to playlist.');
+    };
+    const direct = one(
+      owned('button[aria-label="Save to playlist" i],button[title="Save to playlist" i]'),
+      'Save buttons'
+    );
+    if (direct) click(direct, verifyRow);
+    else {
+      const trigger = required(
+        owned('ytmusic-menu-renderer button,ytmusic-menu-renderer [role="button"]')
+          .filter((e) => /^(action menu|more actions|more options|show more actions)$/i.test(label(e)))
+          .filter((e) => !e.querySelector('button')),
+        'song action menu'
+      );
+      click(trigger, verifyRow);
+      const save = await wait(
+        () => saveMenuItem(doc, record.trackId),
+        5500,
+        verifyRow,
+        'Save to playlist menu item'
+      );
+      verifyRow();
+      if (!enabled(save) || saveMenuItem(doc, record.trackId) !== save)
+        throw Error('The Save to playlist menu changed or is disabled.');
+      // YouTube delegates this action through the inner, href-less endpoint.
+      // Its aria-hidden attribute avoids duplicate screen-reader labels.
+      // Send one bubbling click. Never follow a navigation link here.
+      const endpoint = save.querySelector('a#navigation-endpoint');
+      if (endpoint) {
+        if (
+          endpoint.hasAttribute('href') ||
+          endpoint.closest('[hidden],[inert],[disabled],[aria-disabled="true"]')
+        )
+          throw Error('Unexpected Save to playlist endpoint. No link was followed.');
+        endpoint.click();
+      } else click(save, verifyRow);
+    }
+    return 'Save dialog requested. Choose the intended playlist in YouTube Music.';
+  }
+  const openSave = (record) => exclusive(() => requestSave(record, document, noop));
+  function playlistId(el, doc) {
+    const ids = new Set();
+    for (const a of [el, ...el.querySelectorAll('a[href],[playlist-id],[data-playlist-id]')]) {
+      const route = adapter().route(a.getAttribute('href'), doc.location.href);
+      if (route?.type === 'playlists') ids.add(route.id);
+      const id = a.getAttribute('playlist-id') || a.getAttribute('data-playlist-id');
+      if (id && /^[\w-]+$/.test(id)) ids.add(id);
+    }
+    return one([...ids], 'playlist IDs for one entry') || '';
+  }
+  function chooseOption(root, dest, doc) {
+    // #top-shelf repeats recent destinations. Only All playlists is
+    // authoritative. In this layout the buttons expose titles and changing
+    // counts, without a playlist ID or checked state.
+    const list = one(all(root, '#playlists'), 'All playlists sections');
+    const rows = all(list || root, optionSelector).filter(
+      (e) => !e.closest('#top-shelf,ytmusic-carousel-shelf-renderer')
+    );
+    const named = rows.filter((e) => {
+      const title =
+        e.querySelector('yt-formatted-string#title,#title,.title') ||
+        e.querySelector('#label,yt-formatted-string');
+      const button = e.querySelector('button');
+      const heading = clean(title?.textContent) || clean(title?.getAttribute('title'));
+      if (heading) return key(heading) === key(dest.name);
+      const byline = clean(e.querySelector('.byline')?.textContent);
+      let accessible = clean(button?.getAttribute('aria-label') || e.getAttribute('aria-label'));
+      if (byline && accessible.endsWith(' ' + byline)) accessible = accessible.slice(0, -byline.length - 1);
+      return key(accessible || button?.innerText.split('\n')[0]) === key(dest.name);
+    });
+    const entries = named.map((e) => ({ e, id: playlistId(e, doc) }));
+    const byId = entries.filter((o) => o.id === dest.id);
+    if (byId.length === 1) return byId[0].e;
+    if (entries.length > 1 || (dest.requireId && entries.length))
+      throw Error('Ambiguous playlist name. The chooser must identify the intended playlist by ID.');
+    if (entries[0]?.id) throw Error('The playlist ID in the chooser differs from the destination.');
+    return entries[0]?.e;
+  }
+  function isSelected(el) {
+    const s =
+      '[aria-checked="true"],[aria-pressed="true"],[aria-selected="true"],[checked],[is-checked],input:checked';
+    if (el.matches('[aria-checked="mixed"]') || el.querySelector('[aria-checked="mixed"]'))
+      throw Error('The selected state is ambiguous.');
+    return Boolean(el.matches(s) || el.querySelector(s));
+  }
+  function duplicatePrompt(doc) {
+    return all(
+      doc,
+      'ytmusic-confirm-dialog-renderer,ytmusic-playlist-duplicate-dialog-renderer,[role="alertdialog"],tp-yt-paper-dialog,[role="dialog"]'
+    ).find((e) => /already (?:exists|in|added)|duplicate song|add (?:it )?again/i.test(e.textContent));
+  }
+  async function addSong(record, dest, doc, check, beforeClick) {
+    return exclusive(async () => {
+      await requestSave(record, doc, check);
+      const root = await wait(() => picker(doc), 6500, check, 'Save to playlist chooser');
+      const option = await wait(
+        () => chooseOption(root, dest, doc),
+        6000,
+        check,
+        'exact playlist “' + dest.name + '”'
+      );
+      await delay(350);
+      const recheck = () => {
+        check();
+        if (picker(doc) !== root || chooseOption(root, dest, doc) !== option || !visible(option))
+          throw Error('The playlist chooser changed. No selection made.');
+      };
+      recheck();
+      // Never toggle off a checkbox, even after a late native state update.
+      if (isSelected(option)) return 'already selected';
+      option.scrollIntoView({ block: 'nearest' });
+      const controls = all(option, 'button,[role="checkbox"],input[type="checkbox"],[role="button"]');
+      const button =
+        one(
+          controls.filter((e) => !controls.some((c) => e !== c && e.contains(c))),
+          'playlist buttons'
+        ) || option;
+      if (
+        option.closest('#playlists') &&
+        button === option &&
+        !button.matches('button,[role="button"],[role="checkbox"]')
+      )
+        throw Error('The playlist button has not loaded. No selection made.');
+      if (!enabled(button)) throw Error('The playlist is unavailable for editing.');
+      await beforeClick();
+      recheck();
+      if (isSelected(option)) return 'already selected';
+      if (!option.contains(button)) throw Error('Playlist option changed before saving.');
+      click(button, recheck);
+      let skipped = false;
+      await wait(
+        () => {
+          const duplicate = duplicatePrompt(doc);
+          if (duplicate) {
+            if (!skipped) {
+              const skip = required(
+                all(duplicate, 'button,[role="button"]').filter((b) =>
+                  /^(?:skip(?: duplicates?)?|cancel|don.t add)$/i.test(label(b))
+                ),
+                'Skip duplicate button'
+              );
+              skipped = true;
+              click(skip, check);
+            }
+            return false;
+          }
+          return skipped || !visible(root) || !visible(option) || isSelected(option);
+        },
+        6500,
+        check,
+        'chooser to close or show a checked item'
+      );
+      // Allow a late duplicate dialog to appear. Never click “Add again”.
+      await delay(550);
+      check();
+      const late = duplicatePrompt(doc);
+      if (late && !skipped) {
+        const cancel = required(
+          all(late, 'button,[role="button"]').filter((b) =>
+            /^(?:skip(?: duplicates?)?|cancel|don.t add)$/i.test(label(b))
+          ),
+          'Skip duplicate button'
+        );
+        click(cancel, check);
+        skipped = true;
+      }
+      if (!skipped && visible(root) && visible(option) && isSelected(option)) {
+        // Checkbox-based pickers can require a separate, explicit commit.
+        const done = one(
+          all(root, 'button').filter((e) => !e.closest(optionSelector) && /^(?:save|done)$/i.test(label(e))),
+          'playlist confirmation buttons'
+        );
+        if (done) {
+          recheck();
+          click(done, check);
+          await wait(() => !visible(root), 6000, check, 'playlist confirmation to close');
+        }
+      }
+      return skipped ? 'duplicate skipped' : 'submitted';
+    });
+  }
+
+  const privacyValues = Object.freeze({ private: 'Private', unlisted: 'Unlisted', public: 'Public' });
+  const guideTitles = (doc) =>
+    all(doc, 'ytmusic-guide-entry-renderer .title,ytmusic-guide-entry-renderer #title');
+  const matchingGuides = (doc, name) => guideTitles(doc).filter((e) => key(e.textContent) === key(name));
+  const pendingKey = 'provider.youtube.createPending.v1';
+  const pending = new Set();
+  function pendingNames() {
+    if (typeof cueSession !== 'undefined') {
+      const raw = cueSession.getItem(pendingKey);
+      if (raw) for (const value of JSON.parse(raw)) pending.add(value);
     }
     return pending;
   }
-  async function savePending(){if(typeof cueSession!=='undefined'&&cueSession){cueSession.setItem(pendingKey,JSON.stringify([...pending]));await cueStorage.flush();}}
-  const formSelector='ytmusic-playlist-form';
-  const privacyTrigger='[role="button"][aria-label^="Privacy,"]';
-  function readPrivacy(form){return clean(unique(form,privacyTrigger,'privacy selector').getAttribute('aria-label')).split(',').slice(1).join(',').trim().toLowerCase();}
-  async function prepareForm(name,description,privacy){
-    name=clean(name);if(!name||name.length>150)throw Error('Playlist title must contain 1–150 characters.');
-    if(typeof description!=='string'||description.length>5000)throw Error('Description must contain at most 5000 characters.');
-    if(!Object.hasOwn(privacyValues,privacy))throw Error('Choose Private, Unlisted or Public.');
-    if(all(document,formSelector).length)throw Error('Close the existing playlist form before creating another.');
-    if(matchingGuides(name).length)throw Error('A playlist with this title is visible. Select the existing playlist instead.');
-    if(pendingNames().has(nameKey(name)))throw Error('A previous Create attempt for this title is unverified. Check your library before making another playlist.');
-    unique(document,'ytmusic-guide-section-renderer button[aria-label="New playlist" i]','New playlist button').click();
-    const form=await wait(()=>{const forms=all(document,formSelector);if(forms.length>1)throw Error('Multiple playlist forms are open.');return forms[0];});
-    const title=unique(form,'#title-input input','playlist title field');setInput(title,name);
-    const desc=all(form,'textarea');if(description&&desc.length!==1)throw Error('Description field not recognized; complete the native form manually.');if(desc.length===1)setInput(desc[0],description);
-    const trigger=unique(form,privacyTrigger,'privacy selector');
-    if(readPrivacy(form)!==privacy){
-      trigger.click();
-      const choice=await wait(()=>{const found=all(document,'ytmusic-dropdown-item-renderer[role="option"], [role="listbox"][aria-label="Privacy"] [role="option"], ytmusic-playlist-form [role="option"]').filter(e=>clean(e.getAttribute('aria-label')).split(',')[0].toLowerCase()===privacy);if(found.length>1)throw Error('Multiple matching privacy options are open.');return found[0];});
-      choice.click();
-      await wait(()=>readPrivacy(form)===privacy);
+  async function savePending() {
+    if (typeof cueSession !== 'undefined') {
+      cueSession.setItem(pendingKey, JSON.stringify([...pending]));
+      await cueStorage.flush();
     }
-    return {form,title,name,description,desc,privacy};
   }
-  async function preparePlaylist(name,description='',privacy='private'){return exclusive(async()=>{
-    await prepareForm(name,description,privacy);
-    return 'Playlist form prepared. Review privacy, title and description, then click Create in YouTube Music.';
-  });}
-  async function createPlaylist(name,description='',privacy='private'){return exclusive(async()=>{
-    const f=await prepareForm(name,description,privacy);
-    const button=await wait(()=>{const controls=all(f.form,'button[aria-label="Create" i]');if(controls.length>1)throw Error('Multiple Create buttons found.');return controls[0];});
-    // Persist before the irreversible click; re-check the native form after the async write.
-    pending.add(nameKey(f.name));await savePending();
-    if(!visible(f.form)||!visible(button)||f.title.value!==f.name||readPrivacy(f.form)!==f.privacy||(f.desc.length===1&&f.desc[0].value!==f.description)||matchingGuides(f.name).length){pending.delete(nameKey(f.name));await savePending();throw Error('Playlist form changed before submission. Nothing was submitted.');}
-    button.click();
-    try{
-      await wait(()=>!visible(f.form)&&matchingGuides(f.name).length===1,10000);
-    }catch{
-      return {status:'submitted-unverified',message:'Create was clicked once, but creation could not be verified. Check the native form and your library before retrying. No automatic retry was made.'};
-    }
-    pending.delete(nameKey(f.name));await savePending();
-    return {status:'observed',message:`Playlist “${f.name}” appeared in the sidebar after Create. Requested visibility: ${privacyValues[f.privacy]}. Verify its privacy on the playlist page.`};
-  });}
-  async function filterAlbums(){const chip=all(document,'ytmusic-chip-cloud-chip-renderer a[title="Show album results"]');if(chip.length===1&&chip[0].getAttribute('aria-selected')!=='true'){chip[0].click();return true;}return false;}
-  globalThis.CueProviderActions=globalThis.CueProviderActions||new Map();globalThis.CueProviderActions.set('youtube',Object.freeze({openSave,preparePlaylist,createPlaylist,filterAlbums}));
+  const formSelector = 'ytmusic-playlist-form';
+  const triggerSelector = '[role="button"][aria-label^="Privacy," i],button[aria-label^="Privacy," i]';
+  const trigger = (form) => required(all(form, triggerSelector), 'privacy selector');
+  const readPrivacy = (form) => key(trigger(form).getAttribute('aria-label').split(',')[1]);
+  const titleSelector =
+    '#title-input input,input#title-input,input[aria-label="Title" i],input[placeholder="Title" i]';
+  const field = (form) => required(all(form, titleSelector), 'playlist title field');
+  function validatePrivacy(privacy) {
+    if (!Object.hasOwn(privacyValues, privacy)) throw Error('Choose Private, Unlisted or Public.');
+  }
+  async function selectPrivacy(form, privacy, check) {
+    validatePrivacy(privacy);
+    if (readPrivacy(form) === privacy) return;
+    click(trigger(form), check);
+    const choice = await wait(
+      () =>
+        one(
+          all(
+            form.ownerDocument,
+            'ytmusic-dropdown-item-renderer[role="option"],[role="listbox"][aria-label="Privacy"] [role="option"],ytmusic-playlist-form [role="option"]'
+          ).filter((e) => key(label(e).split(',')[0]) === privacy),
+          'matching privacy options'
+        ),
+      5000,
+      check,
+      'privacy option'
+    );
+    click(choice, check);
+    await wait(() => readPrivacy(form) === privacy, 4500, check, 'requested privacy setting');
+  }
+  const getForm = (doc, check) =>
+    wait(
+      () => {
+        const form = one(all(doc, formSelector), 'playlist forms');
+        if (form && all(form, titleSelector).length && all(form, triggerSelector).length) return form;
+      },
+      7000,
+      check,
+      'playlist form'
+    );
+  const formButton = (form, name, check) =>
+    wait(
+      () =>
+        one(
+          all(form, 'button').filter((e) => key(label(e)) === name && enabled(e)),
+          name + ' buttons'
+        ),
+      6000,
+      check,
+      name + ' button'
+    );
+  async function prepareForm(name, description, privacy, doc, check, tile) {
+    name = clean(name);
+    if (!name || name.length > 150) throw Error('Playlist title must contain 1–150 characters.');
+    if (typeof description !== 'string' || description.length > 5000)
+      throw Error('Description must contain at most 5000 characters.');
+    validatePrivacy(privacy);
+    if (all(doc, formSelector).length) throw Error('Close the existing playlist form first.');
+    if (matchingGuides(doc, name).length)
+      throw Error('A playlist with this title is visible. Select the existing playlist instead.');
+    if (pendingNames().has(key(name)))
+      throw Error('A previous Create attempt for this title is unverified. Check your library first.');
+    // The Library tile is a link with href="#", distinct from the sidebar button.
+    // Only the legacy prepare-only command may use a button on the current page.
+    const control =
+      tile ||
+      required(
+        all(doc, 'button[aria-label="New playlist" i],button[title="New playlist" i]'),
+        'New playlist button'
+      );
+    control.scrollIntoView({ block: 'center', inline: 'nearest' });
+    click(control, check);
+    const form = await getForm(doc, check),
+      title = field(form);
+    setInput(title, name);
+    const desc = one(all(form, 'textarea'), 'description fields');
+    if (description && !desc) throw Error('Missing description field.');
+    if (desc) setInput(desc, description);
+    await selectPrivacy(form, privacy, check);
+    return { form, title, name, desc };
+  }
+  const preparePlaylist = (name, description = '', privacy = 'public') =>
+    exclusive(async () => {
+      await prepareForm(name, description, privacy, document, noop);
+      return 'Playlist form prepared. Review privacy, title and description, then click Create in YouTube Music.';
+    });
+  const createPlaylist = ({ name, description = '', privacy = 'public', doc, check, tile, afterCreate }) =>
+    exclusive(async () => {
+      if (!tile || tile.ownerDocument !== doc || typeof afterCreate !== 'function')
+        throw Error('Open the playlist library before creating a playlist.');
+      const f = await prepareForm(name, description, privacy, doc, check, tile);
+      const button = await formButton(f.form, 'create', check);
+      pending.add(key(f.name));
+      await savePending();
+      try {
+        check();
+        if (
+          !visible(f.form) ||
+          !enabled(button) ||
+          field(f.form) !== f.title ||
+          f.title.value !== f.name ||
+          readPrivacy(f.form) !== privacy ||
+          (f.desc && f.desc.value !== description) ||
+          matchingGuides(doc, f.name).length
+        )
+          throw Error('Playlist form changed before submission. Nothing was submitted.');
+      } catch (e) {
+        pending.delete(key(f.name));
+        await savePending();
+        throw e;
+      }
+      // Persist the pending title across every uncertain outcome. A closed
+      // dialog or an updated sidebar alone cannot confirm a creation.
+      button.click();
+      let destination;
+      try {
+        destination = await afterCreate(f.form);
+      } catch (error) {
+        throw Error('Create was clicked once. ' + error.message + ' Check your library before retrying.');
+      }
+      pending.delete(key(f.name));
+      await savePending();
+      return destination;
+    });
+  const changePrivacy = (doc, name, privacy, check) =>
+    exclusive(async () => {
+      validatePrivacy(privacy);
+      const header = adapter().header(doc);
+      if (!header || key(adapter().sourceTitle(doc)) !== key(name) || all(doc, formSelector).length)
+        throw Error('Cannot identify the playlist to edit.');
+      const edit = required(
+        all(header, 'button,[role="button"]').filter(
+          (e) => /^edit playlist$/i.test(label(e)) && !e.querySelector('button')
+        ),
+        'Edit playlist button'
+      );
+      click(edit, check);
+      const form = await getForm(doc, check);
+      const title = field(form).value,
+        description = form.querySelector('textarea')?.value;
+      if (key(title) !== key(name)) throw Error('Playlist title changed before editing.');
+      if (readPrivacy(form) === privacy) return false;
+      await selectPrivacy(form, privacy, check);
+      const save = await formButton(form, 'save', check);
+      if (
+        field(form).value !== title ||
+        form.querySelector('textarea')?.value !== description ||
+        readPrivacy(form) !== privacy ||
+        key(adapter().sourceTitle(doc)) !== key(name)
+      )
+        throw Error('Playlist form changed. No update submitted.');
+      click(save, check);
+      await wait(() => !visible(form), 8000, check, 'edit form to close');
+      return true;
+    });
+  globalThis.CueProviderActions = globalThis.CueProviderActions || new Map();
+  globalThis.CueProviderActions.set(
+    'youtube',
+    Object.freeze({
+      openSave,
+      preparePlaylist,
+      createPlaylist,
+      changePrivacy,
+      filterAlbums: (doc = document) => filter(doc, 'album'),
+      filter,
+      waitForResults,
+      addSong,
+      playlistId,
+      chooseOption,
+      isSelected,
+      visible,
+      enabled,
+      click,
+      one,
+      all,
+      wait,
+      key,
+      delay,
+    })
+  );
 })();
 
 ;

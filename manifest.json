@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Crate & Cue \u2013 Album Finder & Playlist Builder",
-  "version": "1.1.1",
+  "version": "1.2.2",
   "description": "Collect album links, build playlist queues and export music metadata on supported music services.",
   "permissions": [
     "storage",
@@ -60,6 +60,20 @@
         "features/playlists/diagnostics.js",
         "features/playlists/importer.js",
         "features/playlists/view.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://music.youtube.com/*"
+      ],
+      "js": [
+        "album-page.js",
+        "features/albums/view.js",
+        "collector.js",
+        "features/playlists/failures.js",
+        "features/playlists/view.js",
+        "features/youtube/workflows.js"
       ],
       "run_at": "document_idle"
     },

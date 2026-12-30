@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.2.2 — YouTube Music Library creation (2026-12-30)
+
+- Create from the Library grid in both automatic and guided modes. Default new playlists to Public and confirm the title and visibility in the original tab.
+- Use the automatic redirect after Create and check the new playlist ID and title. Fall back to the Playlists grid when YouTube stays in the Library.
+- Recheck a delayed grid without submitting Create twice. Stop on ambiguous titles, conflicting IDs or conflicting visibility.
+- Cover native navigation, delayed updates and failure cases in offline Chromium tests.
+
+## 1.2.1 — YouTube Music playlist saves (2026-12-30)
+
+- Support the standalone Action menu and the Save to playlist entry with an inner link that has no URL. Check available recording IDs before opening the chooser.
+- Match one destination in All playlists even when the same playlist appears in Recent. Ignore the changing count next to the name.
+- Recognize track, song and video counts, including zero. Keep Suggestions out of membership checks and exports. Stop when the saved rows conflict with the playlist ID or total.
+- Add offline Chromium checks for direct and menu saves, unconfirmed changes, empty playlists, stale menus, incomplete scans and conflicting playlist links.
+
+## 1.2.0 — YouTube Music album and playlist workflows (2026-12-30)
+
+- Share the Amazon-style album collector and playlist creator across both players.
+- Read YouTube Music search rows and album headers, retain multiple editions and support saved results, pauses, history reuse and targeted retries.
+- Add confirmed playlist imports with destination lookup, optional creation and visibility updates, duplicate checks, native saving and final recording-ID verification.
+- Reuse the text and JSON preview, progress, activity logs, failure highlights and retry editor.
+- Keep guided controls for manual selection. Keep private creation as the default and make changes to existing visibility opt-in.
+- Cover the workflows with offline Chromium tests. Keep the existing Chrome permissions.
+
 ## 1.1.1 — Native YouTube playlist creation (2026-12-30)
 
 - Submit the native Create button with validated title, description and explicit privacy.

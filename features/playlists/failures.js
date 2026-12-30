@@ -18,7 +18,7 @@ const playlistFailures = (() => {
     const error = row.detail || (row.status === 'interrupted' && row.errors?.at(-1)?.message);
     if (row.submitted || row.status === 'awaiting verification' || row.status === 'submitted; membership unverified') {
       const prefix = row.submitted || row.status === 'submitted; membership unverified'
-        ? 'Submitted to Amazon. Playlist membership is unconfirmed.' : 'The selected recording could not be verified in the playlist.';
+        ? 'Submitted to ' + (report.service || 'Amazon') + '. Playlist membership is unconfirmed.' : 'The selected recording could not be verified in the playlist.';
       return [prefix, error || report.error || report.scanWarning].filter(Boolean).join(' ');
     }
     if (row.status === 'not processed') return 'Not attempted. ' + (report.error || 'The import ended before this song was processed.');

@@ -5,7 +5,9 @@ importScripts('providers/registry.js');
 importScripts('providers/apple.js');
 importScripts('core/worker.js');
 
-const markets = cueSources.definitions.find(source => source.id === 'amazon').origins;
+const markets = cueSources.definitions.filter(s =>
+  (s.id === 'amazon' && cueConfig.amazonTools) || (s.id === 'youtube' && cueConfig.youtubeTools)
+).flatMap(s => s.origins);
 const storageKey = origin => 'collector.4.' + origin;
 const ownerKey = origin => 'owner.' + origin;
 const historyKey = (origin, row) => 'collector.history.1.' + origin + '.' + albumRecords.key(row);
@@ -162,7 +164,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     return true;
   }
   if (!['collector', 'playlist'].includes(msg?.channel)) return;
-  if (!cueConfig.amazonTools || !markets.includes(origin)) return;
+  if (!markets.includes(origin)) return;
   inOrder(() => msg.channel === 'playlist' ? handlePlaylist(msg, sender, origin) : handle(msg, sender.tab.id, origin)).then(
     value => reply({value}), err => reply({error: err.message})
   );

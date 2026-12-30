@@ -1,6 +1,6 @@
 'use strict';
 
-function mountAlbumCollector(root, {sessionStorage, localStorage} = globalThis) {
+function mountAlbumCollector(root, {sessionStorage, localStorage, page = albumPage} = globalThis) {
   globalThis.__cuePageExportAnchor = root; // Page Export integration anchor
   let job = null, owner = 'none', generation = 0, writes = Promise.resolve(), starting = false;
   const stopped = Symbol('stopped');
@@ -22,7 +22,7 @@ function mountAlbumCollector(root, {sessionStorage, localStorage} = globalThis) 
         try {
           const old = JSON.parse(localStorage.getItem('amazonMusic.albumUrlCollector.v' + version) || '[]');
           for (const r of old) {
-            if (r.status === 'matched' && r.url && albumPage.albumUrl(r.url) === r.url && !byUrl.has(r.url)) byUrl.set(r.url, r);
+            if (r.status === 'matched' && r.url && page.albumUrl(r.url) === r.url && !byUrl.has(r.url)) byUrl.set(r.url, r);
           }
         } catch { /* An absent or unreadable legacy report has no recoverable rows. */ }
       }
@@ -156,7 +156,7 @@ function mountAlbumCollector(root, {sessionStorage, localStorage} = globalThis) 
   async function navigate(j, address, check, force = false) {
     check();
     const key = navigationCountKey(address);
-    if (!force && albumPage.samePage(address)) {
+    if (!force && page.samePage(address)) {
       if (j.cache[key]) { delete j.cache[key]; await save(j, check); }
       sessionStorage.removeItem(navKey);
       return;
@@ -170,12 +170,14 @@ function mountAlbumCollector(root, {sessionStorage, localStorage} = globalThis) 
     if (typeof cueStorage !== 'undefined') await cueStorage.flush();
     check();
     sessionStorage.setItem(navKey, JSON.stringify({id: j.id, position: j.position, address}));
+    if (typeof cueStorage !== 'undefined') await cueStorage.flush();
+    check();
     location.replace(address);
     // If the browser remains in this document, apply the same bounded policy.
     await new Promise(resolve => setTimeout(resolve, 12000));
     check();
     sessionStorage.removeItem(navKey);
-    if (albumPage.samePage(address)) {
+    if (page.samePage(address)) {
       delete j.cache[key];
       await save(j, check);
       return;
@@ -191,7 +193,7 @@ function mountAlbumCollector(root, {sessionStorage, localStorage} = globalThis) 
     const record = message => log(j, prefix + ' — ' + message);
     // Keep the original query for verification, even when search falls back to a
     // less restrictive query. Never relax the requested album/year at matching time.
-    const queries = row.query ? albumPage.searchQueries(row.query) :
+    const queries = row.query ? page.searchQueries(row.query) :
       [row.title + ' Original Motion Picture Soundtrack ' + row.year, row.title + ' ' + row.year, row.title];
     const candidates = new Map();
     const attempted = [];
@@ -221,13 +223,13 @@ function mountAlbumCollector(root, {sessionStorage, localStorage} = globalThis) 
 
     async function resolveTile(batch, query, key) {
       if (batch.tiles !== 1) return;
-      let address = cache.openingTile === key && albumPage.albumUrl(location.href);
+      let address = cache.openingTile === key && page.albumUrl(location.href);
       if (!address) {
-        await navigate(j, albumPage.searchUrl(query), check);
-        let tile = albumPage.tilesFor(row, batch.widgetOnly)[0];
+        await navigate(j, page.searchUrl(query), check);
+        let tile = page.tilesFor(row, batch.widgetOnly)[0];
         if (!tile) {
-          await albumPage.search(query, row, check);
-          tile = albumPage.tilesFor(row, batch.widgetOnly)[0];
+          await page.search(query, row, check);
+          tile = page.tilesFor(row, batch.widgetOnly)[0];
         }
         if (!tile || tile.closest('[target="_blank" i]')) throw Error('The matching tile did not expose a same-tab album link.');
         const attemptKey = 'tile attempts ' + key;
@@ -240,7 +242,7 @@ function mountAlbumCollector(root, {sessionStorage, localStorage} = globalThis) 
         if (typeof cueStorage !== 'undefined') await cueStorage.flush();
         check();
         tile.click();
-        address = await albumPage.waitFor(() => albumPage.albumUrl(location.href), 5000, 'The album tile did not open.', check);
+        address = await page.waitFor(() => page.albumUrl(location.href), 5000, 'The album tile did not open.', check);
       }
       if (!batch.items.some(item => item.url === address)) batch.items.push({url: address, actualTitle: row.title || '',
         metadata: batch.tileMetadata, years: [], explicitSingle: false});
@@ -260,10 +262,10 @@ function mountAlbumCollector(root, {sessionStorage, localStorage} = globalThis) 
       }
       let batch;
       try {
-        batch = await readOnce(key, albumPage.searchUrl(query), () => albumPage.search(query, row, check));
+        batch = await readOnce(key, page.searchUrl(query), () => page.search(query, row, check));
       } catch (e) {
         check();
-        if (!(e instanceof albumPage.SearchReadError) && !(e instanceof NavigationError)) throw e;
+        if (!(e instanceof page.SearchReadError) && !(e instanceof NavigationError)) throw e;
         // The next navigation reconstructs this loop. Persist exhausted queries
         // just like readable results so a later fallback cannot revisit them.
         batch = cache[key] = {unavailable: e.message};
@@ -299,7 +301,7 @@ function mountAlbumCollector(root, {sessionStorage, localStorage} = globalThis) 
         }
         let edition;
         try {
-          edition = await readOnce(key, item.url, () => albumPage.detail(item, row, check));
+          edition = await readOnce(key, item.url, () => page.detail(item, row, check));
         } catch (e) {
           check();
           if (e instanceof CheckpointError) throw e;
@@ -404,7 +406,7 @@ function mountAlbumCollector(root, {sessionStorage, localStorage} = globalThis) 
     sessionStorage.removeItem(navKey);
     if (expected?.id === job.id && (expected.position == null || expected.position === job.position) && expected.address) {
       const key = navigationCountKey(expected.address);
-      if (albumPage.samePage(expected.address)) {
+      if (page.samePage(expected.address)) {
         if (job.cache[key]) { delete job.cache[key]; await save(job); }
       } else {
         // A same-origin redirect is recoverable. Preserve the attempt counter
@@ -418,7 +420,7 @@ function mountAlbumCollector(root, {sessionStorage, localStorage} = globalThis) 
     }
     launch();
   }).catch(e => panel.message(e.message));
-  return {onOpen() {
+  return {isActive: () => starting || Boolean(job?.active && owner === 'here'), onOpen() {
     ready.then(async () => {
       if (job?.active && owner === 'here') return;
       clearSelection();

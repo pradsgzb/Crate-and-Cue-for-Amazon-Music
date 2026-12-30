@@ -21,12 +21,12 @@
   function referencedAlbums(rows){const map=new Map(); for(const r of rows){if(r.type==='album'){map.set(r.albumId,merge(map.get(r.albumId)||{},r));continue;}if(!r.albumId||!r.albumUrl)continue;const old=map.get(r.albumId)||{};map.set(r.albumId,merge(old,{type:'album',title:r.album,albumId:r.albumId,albumUrl:r.albumUrl,imageUrl:r.imageUrl}));}return [...map.values()];}
   function choose(rows,mode='auto') {if(mode==='referenced')return referencedAlbums(rows);if(mode==='songs')return rows.filter(r=>r.type==='song');if(mode==='albums')return rows.filter(r=>r.type==='album');return rows;}
   const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-  async function scan({doc=document,deep=true,signal,onProgress=()=>{},maxSteps=180,waitMs=400,stablePasses=4}={}) {
+  async function scan({doc=document,deep=true,signal,onProgress=()=>{},maxSteps=180,waitMs=400,stablePasses=4,include=()=>true}={}) {
     const base=doc.location.href, provider=providerFor(base);if(!provider)throw Error('Unsupported music provider');const ITEM=provider.itemSelector,IGNORE=provider.ignoreSelector;const map=new Map(), original=new Map(), done=new Set(), warnings=[];
     let steps=0, cancelled=false, changed=false, limited=false;
     const pageStill=()=>doc.location.href===base;
     const stop=()=>{if(signal?.aborted)cancelled=true;if(!pageStill())changed=true;return cancelled||changed;};
-    const collect=()=>{if(stop())return [];const items=snapshot(doc,base);add(map,items);onProgress({songs:[...map.values()].filter(x=>x.type==='song').length,albums:[...map.values()].filter(x=>x.type==='album').length,steps});return items;};
+    const collect=()=>{if(stop())return [];const items=snapshot(doc,base).filter(include);add(map,items);onProgress({songs:[...map.values()].filter(x=>x.type==='song').length,albums:[...map.values()].filter(x=>x.type==='album').length,steps});return items;};
     function axes(items){
       const result=new Map();const page=doc.scrollingElement;
       const check=el=>{if(!el||el.closest(IGNORE))return;const s=doc.defaultView.getComputedStyle(el);const list=[];if((el===page||/auto|scroll/.test(s.overflowY))&&el.clientHeight>0&&el.scrollHeight>el.clientHeight+4)list.push('y');if((el===page||/auto|scroll/.test(s.overflowX))&&el.clientWidth>0&&el.scrollWidth>el.clientWidth+4)list.push('x');if(list.length)result.set(el,list);};
@@ -36,7 +36,7 @@
     }
     function save(el){if(!original.has(el))original.set(el,{top:el.scrollTop,left:el.scrollLeft,behavior:el.style.scrollBehavior});el.style.scrollBehavior='auto';}
     try {
-      let items=snapshot(doc,base);const firstItems=items;
+      let items=snapshot(doc,base).filter(include);const firstItems=items;
       if(deep&&!stop()){
         const initial=axes(items);let moved=false;
         for(const [el,list] of initial){if(list.includes('y') && el.scrollTop>0){save(el);el.scrollTop=0;moved=true;}}
@@ -73,7 +73,7 @@
     if(cancelled)warnings.push('Scan stopped. Results may be partial.');if(changed)warnings.push('Page changed during scan. Only records from the original page are retained.');if(limited)warnings.push('Scroll limit reached. Results may be partial.');
     if(!deep)warnings.push('Current loaded items only; lazy-loaded items were not requested.');
     if(!rows.length)warnings.push('No supported song or album entries detected. Open a music list and scan again.');
-    return {rows,warnings,sourceUrl:base,sourceTitle:provider.sourceTitle?.(doc)||doc.title||provider.name,steps};
+    return {rows,warnings,limited,changed,cancelled,sourceUrl:base,sourceTitle:provider.sourceTitle?.(doc)||doc.title||provider.name,steps};
   }
   const columns={type:'Type',releaseType:'Release type',title:'Title',artists:'Artist / credit',trackNumber:'Track number',album:'Album',duration:'Duration',audioQuality:'Audio quality',songUrl:'Song URL',songUrlSource:'Song URL source',albumUrl:'Album URL',trackId:'Track ID',albumId:'Album ID',artistUrls:'Artist URLs',imageUrl:'Cover image URL',year:'Release year',trackCount:'Track count'};
   function csv(rows,keys){const quote=v=>{let s=String(v??'');if(/^[\s\uFEFF]*[=+\-@]/.test(s)||/^[\t\r\n]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};return '\uFEFF'+[keys.map(k=>quote(columns[k])).join(','),...rows.map(r=>keys.map(k=>quote(r[k])).join(','))].join('\r\n');}

@@ -35,7 +35,7 @@ function load() {
     liveDocuments,
     send(msg, doc = 'first', host = 'in') {
       return new Promise(resolve => receive(msg, {
-        tab: {id: doc === 'first' ? 1 : 2}, documentId: doc, frameId: 0, url: 'https://music.amazon.' + host + '/'
+        tab: {id: doc === 'first' ? 1 : 2}, documentId: doc, frameId: 0, url: host === 'youtube' ? 'https://music.youtube.com/' : 'https://music.amazon.' + host + '/'
       }, resolve));
     }
   };
@@ -177,4 +177,17 @@ test('archived multi-edition results retain every URL when reused', async () => 
   assert.deepEqual(Array.from(reused.rows[0].urls),urls);
   assert.equal(reused.rows[0].reused,true);
   assert.ok(reused.logs.some(line=>line.includes(urls[1])));
+});
+
+test('YouTube limits concurrent writes per origin without blocking Amazon',async()=>{
+  const env=load();
+  const claim={channel:'playlist',op:'claim',token:'yt'};
+  const albums={channel:'collector',op:'start',id:null,revision:0,rows:[{query:'Abbey Road'}]};
+  assert.ok((await env.send(claim,'first','youtube')).value);
+  assert.match((await env.send({...claim,token:'other'},'second','youtube')).error,/already running/);
+  assert.match((await env.send(albums,'second','youtube')).error,/playlist import/);
+  assert.ok((await env.send(albums,'second','in')).value);
+  await env.send({...claim,op:'release'},'first','youtube');
+  assert.ok((await env.send(albums,'second','youtube')).value);
+  assert.match((await env.send(claim,'first','youtube')).error,/Pause the album/);
 });

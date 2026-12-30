@@ -3,7 +3,7 @@ Pass the directory of private captures; these are intentionally not shipped.
 """
 from pathlib import Path
 from playwright.sync_api import sync_playwright
-import sys
+import sys, os
 base=Path(__file__).resolve().parents[1]
 fixtures=Path(sys.argv[1]) if len(sys.argv)>1 else None
 checks=0
@@ -13,7 +13,7 @@ def check(value,message):
     checks+=1
     print('PASS',message)
 with sync_playwright() as p:
-    browser=p.chromium.launch(executable_path='/usr/bin/chromium',args=['--no-sandbox'])
+    browser=p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH','/usr/bin/chromium'),args=['--no-sandbox'])
     page=browser.new_page(viewport={'width':1024,'height':600})
     page.route('**/*',lambda route:route.abort())
     def inject(rel):
@@ -43,7 +43,7 @@ with sync_playwright() as p:
         setup('https://music.youtube.com/library',guide+'<div id="native-form"></div>')
         inject('src/providers/youtube-actions.js')
         page.evaluate("""form=>{window.created=0;document.querySelector('button[aria-label="New playlist"]').onclick=()=>{const host=document.querySelector('#native-form');host.innerHTML=form;const trigger=host.querySelector('[aria-label="Privacy, Public"]');trigger.onclick=()=>{host.querySelector('tp-yt-iron-dropdown').style.display='block';};host.querySelector('[aria-label^="Private,"]').onclick=()=>{trigger.setAttribute('aria-label','Privacy, Private');};host.querySelector('button[aria-label="Create"]').onclick=()=>window.created++;};}""",form)
-        check('prepared' in page.evaluate("CueProviderActions.get('youtube').preparePlaylist('Example playlist','Example description')"),'Captured guide and playlist form preparation')
+        check('prepared' in page.evaluate("CueProviderActions.get('youtube').preparePlaylist('Example playlist','Example description','private')"),'Captured guide and playlist form preparation')
         check(page.locator('#title-input input').input_value()=='Example playlist','Native title populated')
         check(page.locator('textarea').input_value()=='Example description','Native description populated')
         check(page.locator('[aria-label="Privacy, Private"]').count()==1,'Private selection confirmed')

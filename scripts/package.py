@@ -8,7 +8,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 root = Path(__file__).resolve().parents[1]
 args = argparse.ArgumentParser(description=__doc__)
 args.add_argument('--output', type=Path, default=root / 'dist' / 'Crate-and-Cue.zip')
-args.add_argument('--guided-amazon', action='store_true', help='Exclude automated Amazon page reading and public imports')
+args.add_argument('--guided-amazon', action='store_true', help='Use guided workflows on all players')
 args.add_argument('--spotify-client', default='', help='Approved Spotify OAuth client ID, never a secret')
 args.add_argument('--youtube-client', default='', help='Verified Google Chrome extension OAuth client ID')
 options = args.parse_args()
@@ -22,7 +22,7 @@ background = (root / 'background.js').read_text(encoding='utf-8')
 files = {'guide.html','guide.css','guide.js','background.js'}
 if options.guided_amazon:
     manifest['content_scripts'] = [g for g in manifest['content_scripts'] if 'collector.js' not in g['js']]
-    config = config.replace('amazonTools: true', 'amazonTools: false')
+    config = config.replace('amazonTools: true', 'amazonTools: false').replace('youtubeTools: true', 'youtubeTools: false')
 if options.spotify_client or options.youtube_client:
     manifest['permissions'].append('identity')
     background = "importScripts('connected/stage.js');\n" + background

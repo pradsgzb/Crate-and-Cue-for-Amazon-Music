@@ -24,7 +24,9 @@ test('manifest matches the provider registry and injects only local, isolated to
   for(const origin of all) {
     const scripts=groups.filter(g=>g.matches.includes(origin)).flatMap(g=>g.js);
     assert.equal(scripts.at(-1),'app.js');
-    assert.equal(scripts.includes('collector.js'),origin.includes('music.amazon.'));
+    assert.equal(scripts.includes('collector.js'),origin.includes('music.amazon.')||origin.includes('music.youtube.com'));
+    assert.equal(scripts.includes('features/playlists/importer.js'),origin.includes('music.amazon.'));
+    assert.equal(scripts.includes('features/youtube/workflows.js'),origin.includes('music.youtube.com'));
     assert.equal(scripts.length,new Set(scripts).size);
     new Script(scripts.map(read).join('\n'));
   }

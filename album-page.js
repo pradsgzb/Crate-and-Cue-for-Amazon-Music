@@ -513,5 +513,5 @@ const albumPage = (() => {
       soundtrack: /\boriginal\s+(?:(?:motion\s+picture|film|movie)\s+)?sound\s*track\b/i.test(data.actualTitle + ' ' + item.actualTitle), url: item.url};
   }
 
-  return {albumUrl, titleKey, searchUrl, searchQueries, samePage, search, detail, tilesFor, waitFor, SearchReadError};
+  return {albumUrl, titleKey, titleEquivalent, queryMatch, searchUrl, searchQueries, samePage, search, detail, tilesFor, waitFor, SearchReadError};
 })();

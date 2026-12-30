@@ -5,7 +5,7 @@ Optional argument is directory containing the supplied HTML captures.
 from pathlib import Path
 import json, os, sys, shutil
 from playwright.sync_api import sync_playwright
-ROOT=Path(__file__).resolve().parents[1]
+ROOT=Path(os.environ.get('CUE_BUILD',Path(__file__).resolve().parents[1]))
 CAP=Path(sys.argv[1]) if len(sys.argv)>1 else None
 MANIFEST=json.loads((ROOT/'manifest.json').read_text())
 
@@ -22,7 +22,7 @@ HARNESS=r'''({address,scripts,local,session})=>{
  const roots=new WeakMap();const native=Element.prototype.attachShadow;
  Element.prototype.attachShadow=function(options){const r=native.call(this,options);roots.set(this,r);return r;};
  window.outerRoot=()=>roots.get(document.querySelector('#crate-cue-workspace'));
- window.activeRoot=()=>{const page=outerRoot().querySelector('[role=tabpanel]:not([hidden])');return page.firstElementChild?.shadowRoot||page;};
+ window.activeRoot=()=>{const page=outerRoot().querySelector('[role=tabpanel]:not([hidden])');return page.querySelector(":scope > div:not([hidden]) > div")?.shadowRoot||page.firstElementChild?.shadowRoot||page;};
  window.outer=id=>outerRoot().getElementById(id);window.inner=id=>activeRoot().getElementById?.(id)||activeRoot().querySelector('#'+id);
  window.fixtureLocation=new URL(address);window.navigateRequests=[];
  fixtureLocation.assign=url=>{navigateRequests.push(url);fixtureLocation.href=url;};fixtureLocation.reload=()=>{};
@@ -61,7 +61,10 @@ with sync_playwright() as pw:
     search=capture('Pasted text (3).txt',SONG+ALBUM)
     page,errors=setup(host,address,'<main>'+search+'</main>'+capture('Pasted text(3).txt',GUIDE))
     check('real closed shadow root',page.evaluate('document.querySelector("#crate-cue-workspace").shadowRoot===null&&outerRoot().mode==="closed"'))
-    check('native YouTube tabs',page.evaluate('[...outerRoot().querySelectorAll("[role=tab]")].map(e=>e.textContent)')==['Album URLs','Playlist builder','Link queue','Page Export'])
+    check('native YouTube tabs',page.evaluate('[...outerRoot().querySelectorAll("[role=tab]")].map(e=>e.textContent)')==['Album URLs','Playlist creator','Link queue','Page Export'])
+    check('shared collector mounted',page.evaluate('!!inner("albums")&&!!inner("skipProcessed")&&!!inner("failedCard")&&!!inner("urls")'))
+    check('native album cards inherit the chosen theme',page.evaluate('''()=>{const card=outer("albums-view").querySelector(".field-card");const palette=getComputedStyle(outerRoot().querySelector(".shell")).getPropertyValue("--cue-theme-surface").trim();const sample=document.createElement("div");sample.style.background=palette;document.body.append(sample);const match=getComputedStyle(sample).backgroundColor===getComputedStyle(card).backgroundColor;sample.remove();return match;}'''))
+    click('guided-album')
     check('native album controller mounted',page.evaluate('inner("kind").value==="album"'))
     check('global appearance in native header',page.evaluate('!!outerRoot().querySelector("header .cue-appearance-trigger")'))
     tab('export');page.evaluate('inner("depth").value="loaded"');click('scan');wait('!inner("scan").disabled');
@@ -69,7 +72,12 @@ with sync_playwright() as pw:
     page.evaluate('inner("format").value="txt";inner("format").dispatchEvent(new Event("change"))')
     with page.expect_download() as dl:click('download')
     check('actual TXT export','watch?v=8MGrTEUgBwY' in Path(dl.value.path()).read_text())
-    tab('playlists');check('native playlist controller mounted',page.evaluate('inner("kind").value==="song"'))
+    tab('playlists')
+    check('shared playlist creator mounted',page.evaluate('!!inner("playlist-json")&&!!inner("import")&&inner("yt-privacy").value==="public"'))
+    fill('playlist-json','{"albumName":"Night","songs":[{"songName":"Song A"},{"songName":"Song B"}]}')
+    check('destination and JSON preview',page.evaluate('inner("playlist-preview").textContent.includes("2 songs · Night")'))
+    click('guided-song')
+    check('native playlist controller mounted',page.evaluate('inner("kind").value==="song"'))
     fill('input','Shree Hanuman Chalisa, Hariharan');click('start');wait('!inner("read").disabled');click('read');wait('inner("results").querySelector("button")');
     check('exact song and artist matching',page.evaluate('inner("results").textContent.includes("Hariharan")&&!inner("results").textContent.includes("Sonu Nigam")'))
     # Simulate the actual popup appearing after the row-specific triple-dot click.
@@ -78,9 +86,14 @@ with sync_playwright() as pw:
     check('save dialog opened and workspace minimized',True)
     page.evaluate('outer("minimize").click()');check('save not falsely marked complete',page.evaluate('JSON.parse(savedSession["provider.batch.v2.song"]).rows[0].status')=='awaiting native confirmation')
     page.evaluate('inner("results").querySelectorAll("button")[1].click()');wait('JSON.parse(savedSession["provider.batch.v2.song"]).index===1');check('explicit user confirmation',page.evaluate('JSON.parse(savedSession["provider.batch.v2.song"]).rows[0].status')=='confirmed by user')
-    # Native New playlist markup (real captured form when available). Simulate Polymer's events.
-    page.evaluate('''form=>{document.querySelector('button[aria-label="New playlist"]').onclick=()=>{const div=document.createElement('div');div.innerHTML=form;document.body.append(div);const f=div.querySelector('ytmusic-playlist-form');const trigger=f.querySelector('[aria-label^="Privacy,"]'), choice=f.querySelector('[aria-label^="Private,"]');trigger.onclick=()=>{const d=choice.closest('tp-yt-iron-dropdown');if(d)d.style.display='block';};choice.onclick=()=>{trigger.setAttribute('aria-label','Privacy, Private');};f.querySelector('button[aria-label="Create"]').onclick=()=>{window.created=true;const name=f.querySelector('#title-input input').value;const entry=document.createElement('ytmusic-guide-entry-renderer');const t=document.createElement('span');t.className='title';t.textContent=name;entry.append(t);document.querySelector('ytmusic-guide-section-renderer').append(entry);div.remove();};};}''',capture('Pasted text (4).txt',FORM))
-    page.evaluate('activeRoot().querySelector("details:last-of-type").open=true');fill('name','Regression playlist');fill('desc','Test description');click('create');wait('window.created===true');wait('inner("status").textContent.includes("appeared in the sidebar")');check('native playlist submitted and sidebar observed',page.evaluate('window.created===true'))
+    # Positive guided creation is exercised with real helper navigations in youtube-library-smoke.py.
+    page.evaluate('activeRoot().querySelector("details:last-of-type").open=true')
+    check('guided Public default',page.evaluate('inner("privacy").value==="public"'))
+    page.evaluate('()=>{window.confirm=()=>false;window.open=()=>{window.unexpectedTab=true}}')
+    fill('name','Regression playlist');fill('desc','Test description');click('create')
+    wait('!inner("create").disabled')
+    check('guided decline leaves account untouched',page.evaluate('!window.unexpectedTab'))
+    page.evaluate('window.confirm=()=>true')
     tab('albums');fill('input','Abbey Road, The Beatles, 1969');click('start');wait('!inner("auto").disabled');check('separate album and song checkpoints',page.evaluate('JSON.parse(savedSession["provider.batch.v2.album"]).kind==="album"&&JSON.parse(savedSession["provider.batch.v2.song"]).index===1'))
     click('search');wait('fixtureLocation.searchParams.get("q")==="Abbey Road, The Beatles, 1969"');page.evaluate('html=>document.querySelector("main").innerHTML=html',ALBUM);click('read');wait('inner("results").textContent.includes("Abbey Road")');check('year-qualified album matching',page.evaluate('JSON.parse(savedSession["provider.batch.v2.album"]).rows[0].urls[0]')=='https://music.youtube.com/browse/MPREb_test')
     page.evaluate('outerRoot().querySelector("[data-cue-dock=float]").click()');page.wait_for_timeout(100);check('eight native floating handles',page.evaluate('outerRoot().querySelectorAll(".cue-resize-handle").length')==8)
@@ -90,7 +103,7 @@ with sync_playwright() as pw:
     check('no YouTube script errors',not errors);page.close()
     # A new document receives the real stored checkpoint and performs automatic album collection.
     state={'version':1,'kind':'album','index':0,'active':True,'expected':'https://music.youtube.com/search?q=Abbey%20Road','rows':[{'query':'Abbey Road','title':'Abbey Road','artist':'The Beatles','year':'1969','status':'pending','urls':[]}]}
-    page,errors=setup(host,state['expected'],'<main>'+ALBUM+'</main>',{'panel.open':'yes','amazonMusic.albumCollector.panel4.feature':'albums','provider.batch.v2.album':json.dumps(state)})
+    page,errors=setup(host,state['expected'],'<main>'+ALBUM+'</main>',{'panel.open':'yes','amazonMusic.albumCollector.panel4.feature':'albums','provider.batch.v2.album':json.dumps(state),'youtube.manual.album':'yes'})
     wait('JSON.parse(savedSession["provider.batch.v2.album"]).active===false');check('automatic album checkpoint completes on new document',page.evaluate('JSON.parse(savedSession["provider.batch.v2.album"]).rows[0].status')=='matched');check('automatic collection has no script errors',not errors);page.close()
     page,errors=setup(host,'https://'+host+'/playlist?list=PLexample','<main>'+SONG+'</main>');check('playlist auto-select export',page.evaluate('outer("export-tab").getAttribute("aria-selected")')=='true');page.close()
     host='music.amazon.in';page,errors=setup(host,'https://'+host+'/search/test','<main>'+capture('Searched Album List.txt','<div data-testid="CarouselItem"><a href="/albums/B000000001">Album</a></div>')+'</main>');check('Amazon native tabs',page.evaluate('[...outerRoot().querySelectorAll("[role=tab]")].map(e=>e.textContent)')==['Album URLs','Playlist creator','Link queue','Page Export']);tab('export');page.evaluate('inner("depth").value="loaded"');click('scan');wait('!inner("scan").disabled');check('Amazon exporter still mounted',int(page.evaluate('inner("albums").textContent'))==(10 if CAP else 1));check('no Amazon script errors',not errors);page.close()

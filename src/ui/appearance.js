@@ -141,6 +141,15 @@
   const css=`
   [data-cue-appearance]{color-scheme:var(--cue-theme-scheme);color:var(--cue-theme-ink)!important;background:var(--cue-theme-bg)!important;--bg:var(--cue-theme-bg);--surface:var(--cue-theme-surface);--surface2:var(--cue-theme-surface2);--line:var(--cue-theme-line);--ink:var(--cue-theme-ink);--muted:var(--cue-theme-muted);--accent:var(--cue-theme-accent);--focus:var(--cue-theme-focus);--text:var(--cue-theme-ink);--border:var(--cue-theme-line);--panel-bg:var(--cue-theme-bg);--on:var(--cue-theme-on);min-width:0;scrollbar-color:var(--cue-theme-line) var(--cue-theme-bg)}
   [data-cue-appearance] :where(section,fieldset,article,[role=tabpanel],.pane,.card,.panel,.window,.workspace,.log,.logs,pre,table){background-color:var(--cue-theme-surface)!important;border-color:var(--cue-theme-line)!important;min-width:0}
+  /* The native cards must use the selected palette, including in light mode. */
+  :host([data-player=youtube]) .shell[data-cue-appearance]{
+    --surface:var(--cue-theme-surface);--field:var(--cue-theme-surface2);--stroke:var(--cue-theme-line);
+    --soft:color-mix(in srgb,var(--cue-theme-accent) 9%,var(--cue-theme-surface));
+  }
+  :host([data-player=youtube]) [data-cue-appearance] .brandbar{background:linear-gradient(110deg,var(--soft),var(--cue-theme-bg))}
+  :host([data-player=youtube]) [data-cue-appearance] [role=tabpanel]{background-color:transparent!important}
+  :host([data-player=youtube]) [data-cue-appearance] .field-card{background:var(--cue-theme-surface);border-color:var(--cue-theme-line)}
+  :host([data-player=youtube]) [data-cue-appearance] .field-heading>label{color:var(--cue-theme-ink)!important}
   [data-cue-appearance] :where(h1,h2,h3,h4,h5,h6,legend,div,span,p,label,strong,small,th,td,summary,pre,code){color:var(--cue-theme-ink)!important}
   [data-cue-appearance] :where(label,small,.muted,.hint,.help,.caption,.subtitle){color:var(--cue-theme-muted)!important}
   [data-cue-appearance] :where(a){color:var(--cue-theme-accent)!important}

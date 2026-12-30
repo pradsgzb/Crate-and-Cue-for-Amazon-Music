@@ -12,3 +12,4 @@ for (const source of cueSources.definitions) {
 document.getElementById('support').href=cueConfig.support;
 for (const suffix of ['amazon','amazon-data']) document.getElementById(suffix).hidden=!cueConfig.amazonTools;
 for (const suffix of ['connected','account-data']) document.getElementById(suffix).hidden=!(cueConfig.spotify || cueConfig.youtube);
+document.getElementById('youtube-tools').hidden=!cueConfig.youtubeTools;

@@ -211,7 +211,7 @@ function createMusicPanel(features,source,{isPlaylist=()=>false}={}) {
       .field-card[data-drop=before] { box-shadow: inset 0 3px var(--accent); }
       .field-card[data-drop=after] { box-shadow: inset 0 -3px var(--accent); }
       @container (min-width: 680px) {
-        [role=tabpanel]:has(> .dock-stack:first-child > :not([hidden])):has(> .dock-stack:last-child > :not([hidden])) {
+        [role=tabpanel]:has(> .dock-stack:not(:last-child) > :not([hidden])):has(> .dock-stack:last-child > :not([hidden])) {
           display: grid; grid-template-columns: minmax(0,var(--left,47fr)) 7px minmax(0,var(--right,53fr)); gap: 3px;
         }
         .dock-stack:has(> :not([hidden])) + .column-divider:has(+ .dock-stack > :not([hidden])) {
@@ -227,6 +227,8 @@ function createMusicPanel(features,source,{isPlaylist=()=>false}={}) {
         textarea, .active-input { min-height: 48px; }
         #logs, #import-log { min-height: 62px; }
       }
+      [role=tabpanel][data-manual] > :is(.dock-stack,.column-divider) { display:none!important; }
+      [role=tabpanel][data-manual] { display:flex!important; }
       ${cueTheme}
     </style>
     <section class="shell" role="region" aria-labelledby="extension-name">

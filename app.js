@@ -17,7 +17,13 @@ function workspaceFeatures(source) {
       {id:'playlists',label:'Playlist creator',mount:mountPlaylistCreator},
       {id:'guide',label:'Link queue',mount:guide('track')}
     ];
-  } else if (adapter && actions && globalThis.CueBatchView) {
+  } else if (source.id === 'youtube' && cueConfig.youtubeTools) {
+    features = [
+      {id:'albums',label:'Album URLs',mount:(root,ctx)=>mountYouTubeTool(root,'album',ctx)},
+      {id:'playlists',label:'Playlist creator',mount:(root,ctx)=>mountYouTubeTool(root,'song',ctx)},
+      {id:'guide',label:'Link queue',mount:guide('track')}
+    ];
+  } else if (adapter && actions && globalThis.CueBatchView && source.id !== 'youtube') {
     features = [
       {id:'albums',label:'Album URLs',mount:nativeBatch('album'),embedded:true},
       {id:'playlists',label:'Playlist builder',mount:nativeBatch('song'),embedded:true},

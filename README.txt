@@ -1,4 +1,4 @@
-LEGACY AMAZON WORKFLOW REFERENCE — see README.md for current 1.1.1 clean installation and YouTube Music features.
+LEGACY AMAZON WORKFLOW REFERENCE — see README.md for current 1.2.2 clean installation and YouTube Music features.
 
 Crate & Cue 1.0.0
 =================
@@ -165,5 +165,6 @@ Optional browser checks use Python Playwright and intercepted fixtures. From the
 run these commands with a separate extraction of each ZIP.
   python -m pip install playwright
   python -m playwright install chromium
-  python tests/player-smoke.py PATH_TO_EXTRACTED_BUILD
+  python tests/native-workspace-smoke.py
+  python tests/youtube-workflows-smoke.py
 For a local Chromium binary, set CHROMIUM_PATH to its absolute path.

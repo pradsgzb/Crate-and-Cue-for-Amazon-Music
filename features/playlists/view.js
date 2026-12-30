@@ -1,6 +1,7 @@
 'use strict';
 
-function mountPlaylistCreator(root) {
+function mountPlaylistCreator(root, {service} = {}) {
+  const playerName = service?.name || 'Amazon Music';
   root.innerHTML = `
     <div class="field-card playlist-input">
       <div class="field-heading"><label for="playlist-json">Playlist Text</label></div>
@@ -37,6 +38,7 @@ function mountPlaylistCreator(root) {
       <button id="last-import">View last import log</button>
     </div>`;
   const el = id => root.querySelector('#' + id);
+  const options = service?.setup(root);
   const field = el('playlist-json'), logArea = el('import-log'), start = el('import');
   const message = value => { el('import-message').textContent = value; };
   const draftKey = 'amazonMusic.tools.playlistDraft';
@@ -98,18 +100,30 @@ function mountPlaylistCreator(root) {
     field.value = retry;
     field.dispatchEvent(new Event('input'));
     field.focus();
-    message('Retry list prepared. Check the entries, then choose Import as public playlist.');
+    message('Retry list prepared. Check the entries, then choose ' + start.textContent + '.');
   };
   function update() {
     clearReview();
     const source = playlistInput.inspect(field.value);
-    json = source.json;
+    const custom = service?.json(source);
+    json = custom ? custom.named : source.json;
     first.checked = firstChoice == null ? source.suggestsName : firstChoice === 'true';
     el('text-options').hidden = json;
     el('name-field').hidden = first.checked || json;
     nameField.required = !json && !first.checked;
     parsed = null; parseError = '';
-    try { parsed = playlistInput.parse(source, {firstRow: first.checked, name: nameField.value, mode: mode.value}); }
+    if (custom) {
+      el('text-mode').hidden = true;
+      el('first-name').parentElement.hidden = true;
+      el('text-options').querySelector('label[for="text-mode"]').hidden = true;
+      el('name-field').hidden = json;
+      nameField.required = !json;
+    } else if (service) {
+      el('text-mode').hidden = false;
+      el('first-name').parentElement.hidden = false;
+      el('text-options').querySelector('label[for="text-mode"]').hidden = false;
+    }
+    try { parsed = custom ? custom.parse(nameField.value) : playlistInput.parse(source, {firstRow: first.checked, name: nameField.value, mode: mode.value}); }
     catch (error) { parseError = error.message; }
     preview.hidden = !parsed;
     if (parsed) {
@@ -141,7 +155,7 @@ function mountPlaylistCreator(root) {
     link.removeAttribute('href');
     try {
       const url = new URL(value);
-      if (url.origin === location.origin && /\/(?:user-playlists|playlists)\/[^/]+\/?$/.test(url.pathname)) {
+      if (url.origin === location.origin && (service ? service.validDestination(url) : /\/(?:user-playlists|playlists)\/[^/]+\/?$/.test(url.pathname))) {
         link.href = url.href;
         link.hidden = false;
       }
@@ -185,7 +199,7 @@ function mountPlaylistCreator(root) {
   window.addEventListener('pagehide', () => abort?.abort());
   const stop = el('stop-import');
   stop.onclick = () => {
-    if (abort && confirm('Stop after the current action? Songs already added will remain on Amazon Music.')) {
+    if (abort && confirm('Stop after the current action? Songs already added will remain on ' + playerName + '.')) {
       stop.disabled = true;
       abort.abort(new Error('Stopped by you. Check the playlist before retrying.'));
     }
@@ -201,15 +215,18 @@ function mountPlaylistCreator(root) {
       if (!first.checked) nameField.focus();
       return;
     }
-    if (!confirm('Import ' + input.songs.length + ' song(s) into “' + input.albumName + '” on Amazon Music? If this playlist already exists, it may become public. Anyone could see it.')) return;
+    const settings = options?.read();
+    const prompt = service ? service.prompt(input, settings) :
+      'Import ' + input.songs.length + ' song(s) into “' + input.albumName + '” on Amazon Music? If this playlist already exists, it may become public. Anyone could see it.';
+    if (!confirm(prompt)) return;
     // Reserve the same-origin verification tab during the button's user gesture.
     const verifier = window.open('about:blank', '_blank');
-    if (!verifier) { message('Allow one verification tab for Amazon Music, then import again.'); return; }
+    if (!verifier) { message('Allow one verification tab for ' + playerName + ', then import again.'); return; }
     token = crypto.randomUUID();
     const source = field.value;
-    verifier.name = 'amazonMusicVerifier-' + token;
+    verifier.name = (service?.verifierPrefix || 'amazonMusicVerifier-') + token;
     abort = new AbortController();
-    stop.hidden = false; stop.disabled = false;
+    stop.hidden = false; stop.disabled = false; options?.lock(true);
     el('import-status').parentElement.dataset.active = 'true';
     start.disabled = true; field.readOnly = true; el('last-import').disabled = true;
     first.disabled = mode.disabled = nameField.disabled = true;
@@ -222,7 +239,8 @@ function mountPlaylistCreator(root) {
       showLog('', token);
       showDestination(null);
       const draftId = await playlistFailures.draftId(source, input);
-      const report = await importAmazonMusicPlaylist(input, {verifier, draftId, textInput: !json, signal: abort.signal, onProgress(p) {
+      const importer = service?.run || importAmazonMusicPlaylist;
+      const report = await importer(input, {...settings, verifier, draftId, textInput: !json, signal: abort.signal, onProgress(p) {
         clearCurrent = p.clearLog;
         showLog(p.log, p.runId);
         runProgress(el('import-progress'), el('import-percent'), p.summary.processed, p.summary.requested);
@@ -242,11 +260,12 @@ function mountPlaylistCreator(root) {
       }
       // An unused blank tab can be closed. Leave a navigated playlist available to inspect.
       try { if (!verifier.closed && verifier.location.href === 'about:blank') verifier.close(); } catch { /* Sign-in can change origin. */ }
-      stop.hidden = true; token = null; abort = null; clearCurrent = null;
+      options?.lock(false); stop.hidden = true; token = null; abort = null; clearCurrent = null;
       if (!review) highlight('', null);
       el('import-status').parentElement.dataset.active = 'false';
       start.disabled = false; field.readOnly = false; el('last-import').disabled = false;
       first.disabled = mode.disabled = nameField.disabled = false;
     }
   };
+  return {isActive: () => Boolean(token)};
 }
