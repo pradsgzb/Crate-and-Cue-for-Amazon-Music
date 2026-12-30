@@ -1,0 +1,11 @@
+feat(providers): share music workspace and add YouTube Music adapters
+
+- Separate provider DOM extraction from shared scanning and export workflows
+- Register Amazon Music and YouTube Music metadata adapters
+- Add bounded album collection, saved checkpoints and review outcomes
+- Integrate native YouTube Music playlist actions with explicit confirmation
+- Reuse global themes, responsive layouts, docking and resizing
+- Preserve installed Amazon Music collectors and guided workflows
+- Generate compatible runtime bundles without manual manifest patching
+- Add captured-DOM, native-action and layout regression coverage
+- Update README with provider contracts, installation and validation limits
