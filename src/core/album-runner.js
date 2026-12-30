@@ -10,7 +10,8 @@
       const a = new URL(actual), b = new URL(expected);
       return a.origin === b.origin && a.pathname === b.pathname &&
         (a.searchParams.get('q') || '') === (b.searchParams.get('q') || '') &&
-        (a.searchParams.get('list') || '') === (b.searchParams.get('list') || '');
+        (a.searchParams.get('list') || '') === (b.searchParams.get('list') || '') &&
+        (a.searchParams.get('v') || '') === (b.searchParams.get('v') || '');
     } catch { return false; }
   };
   function destination(run, provider) {
@@ -47,7 +48,7 @@
     // Wait for the result DOM, with a finite deadline even for empty results.
     for (let i = 0; i < 20 && !signal.aborted; i++) {
       if (!sameRoute(location.href, run.expected)) return;
-      if (provider.snapshot(document).length) break;
+      if (provider.snapshot(document).some(x=>x.record.type==='album')) break;
       await delay(250);
     }
     if (signal.aborted) return;

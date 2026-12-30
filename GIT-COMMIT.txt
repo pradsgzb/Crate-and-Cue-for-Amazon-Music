@@ -1,11 +1,13 @@
-feat(providers): share music workspace and add YouTube Music adapters
+fix(workspace): register native YouTube Music tools in the shared extension shell
 
-- Separate provider DOM extraction from shared scanning and export workflows
-- Register Amazon Music and YouTube Music metadata adapters
-- Add bounded album collection, saved checkpoints and review outcomes
-- Integrate native YouTube Music playlist actions with explicit confirmation
-- Reuse global themes, responsive layouts, docking and resizing
-- Preserve installed Amazon Music collectors and guided workflows
-- Generate compatible runtime bundles without manual manifest patching
-- Add captured-DOM, native-action and layout regression coverage
-- Update README with provider contracts, installation and validation limits
+- Replace shadow-DOM discovery with direct feature registration
+- Register shared provider runtime modules on supported music domains
+- Mount album collection, playlist builder, link queue and page export natively
+- Integrate global appearance and persistent floating geometry with the native shell
+- Isolate album and song checkpoints using worker-backed tab storage
+- Improve structured input, bounded matching and explicit review handling
+- Open native YouTube playlist actions without claiming unverified writes
+- Preserve existing Amazon collectors, importers and guided providers
+- Remove obsolete installer and discovery code paths
+- Add closed-shadow, provider, storage and release regression tests
+- Bump version to 1.1.0 and document clean installation and limitations

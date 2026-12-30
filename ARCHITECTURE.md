@@ -1,6 +1,8 @@
-# Crate & Cue 1.0.0
+# Crate & Cue 1.1.0
 
-## Boundaries
+## Native composition and boundaries
+
+`app.js` is the native composition root. It selects feature descriptors using provider capabilities, and `panel.js` mounts them directly inside the closed shadow root. `src/` contains the shared metadata/action adapter registry, scanning/export, batch and appearance modules. `build-release.cjs` generates the three runtime bundles loaded before `app.js`. No installer or DOM-discovery integration is used. Existing Amazon action modules remain compatibility implementations. See the current `README.md` for the supported capabilities and clean installation.
 
 The Chrome action determines whether to open the player panel or the extension guide. A list of exact HTTPS origins selects the adapter. The panel opens inside a closed shadow root in Chrome's isolated content-script world. A closed root reduces accidental access and CSS collisions. It is not a security boundary against the host page. Never ask users to enter passwords or tokens in the panel.
 
@@ -18,7 +20,7 @@ The Chrome action determines whether to open the player panel or the extension g
 
 ## Adding a source
 
-1. Add a definition to the registry with a unique ID, exact host list, player name, accent, tint, font stack, playlist guidance and search and read functions. Return a canonical HTTPS link only for the requested media type. Reject login pages, redirects, short links and unrelated domains.
+1. Add a definition to `providers/registry.js` (URL and guide registry) and, if implementing native metadata extraction, `src/core/registry.js` via a separate provider adapter. Add a definition to the registry with a unique ID, exact host list, player name, accent, tint, font stack, playlist guidance and search and read functions. Return a canonical HTTPS link only for the requested media type. Reject login pages, redirects, short links and unrelated domains.
 2. Add its explicit HTTPS origins to the shared and startup content script groups in manifest.json. Leave the Amazon script group unchanged. Add a test fixture in tests/providers.test.cjs. Run the manifest parity test and the rest of the suite.
 3. The guide lists the first host automatically. Use a separate extension-worker module for catalog lookups. Allowlist the sender, operation and destination. Treat every result as untrusted data. Never embed service credentials or send login cookies.
 4. Keep account changes in a separate, opt-in provider flow with a review step, a clear visibility choice, a stop action and a partial-completion report. Review vendor terms and change store disclosures before adding any new data path.
@@ -28,7 +30,7 @@ The Chrome action determines whether to open the player panel or the extension g
 | Output | Account writes | Required setup |
 | --- | --- | --- |
 | Store | None. The user saves links and makes changes in the player. | Build with `--guided-amazon`. Use the supplied Store listing and privacy notice. |
-| Full | Amazon only, after a public visibility warning. | Default source build. Validate with an authorized test account. Review Amazon permissions before distribution. |
+| Full | Amazon after a public visibility warning; YouTube native dialog preparation, with user-confirmed destination and creation. | Default source build. Validate with an authorized test account. Review Amazon permissions before distribution. |
 | Connected | Optional Spotify or YouTube private playlist creation from selected track links. | Separate publisher registration, production approval, revised disclosures, authorization tests and a new build. |
 
 Chrome's tab-specific session area contains draft text and progress. The worker removes those keys when a tab closes. Chrome clears session storage on extension reload and browser restart. Persistent extension storage holds layout settings and, for Amazon automation, album drafts, jobs and history. Clearing data acts on the current origin and this tab. Older copies left in the music website's own storage are not silently imported. Different marketplaces and different player tabs stay separate.

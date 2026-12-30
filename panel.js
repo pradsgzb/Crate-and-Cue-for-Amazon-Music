@@ -12,7 +12,7 @@ async function copyMusicText(area, message) {
   }
 }
 
-function createMusicPanel(features,source) {
+function createMusicPanel(features,source,{isPlaylist=()=>false}={}) {
   const pref = 'amazonMusic.albumCollector.panel4.';
   const host = document.createElement('aside');
   const shadow = host.attachShadow({mode: 'closed'});
@@ -26,6 +26,8 @@ function createMusicPanel(features,source) {
     <style>
       * { box-sizing: border-box; }
       [hidden] { display: none !important; }
+      :host([data-mini=true]) .cue-shared-settings { display:none!important; }
+      :host([data-dock=float]) #corner { display:none; }
       .shell {
         --surface: #171f29;
         --field: #101720;
@@ -53,7 +55,7 @@ function createMusicPanel(features,source) {
         align-items: center;
         gap: 8px;
       }
-      .brandbar { flex: none; justify-content: space-between; padding: 14px 15px 10px; }
+      .brandbar { flex: none; flex-wrap: wrap; justify-content: space-between; padding: 14px 15px 10px; }
       .brand { gap: 10px; min-width: 0; }
       .record {
         flex: none;
@@ -92,6 +94,7 @@ function createMusicPanel(features,source) {
       nav {
         flex: none;
         display: flex;
+        flex-wrap: wrap;
         gap: 3px;
         margin: 0 12px 4px;
         padding: 3px;
@@ -99,7 +102,7 @@ function createMusicPanel(features,source) {
         border: 1px solid #293644;
         border-radius: 10px;
       }
-      [role=tab] { flex: 1; border-color: transparent; min-height: 30px; background: transparent; color: var(--muted); }
+      [role=tab] { flex: 1 1 auto; white-space: nowrap; border-color: transparent; min-height: 30px; background: transparent; color: var(--muted); }
       [role=tab][aria-selected=true] { background: #25383c; border-color: #40625f; color: #b4f5ea; }
       main {
         flex: 1 1 0;
@@ -275,8 +278,9 @@ function createMusicPanel(features,source) {
     page.setAttribute('aria-labelledby', tab.id);
     shadow.querySelector('nav').append(tab);
     shadow.querySelector('main').append(page);
-    const controller = feature.mount(page);
-    return {id: feature.id, tab, page, controller, reset: dockPanes(page, pref + 'panes.' + feature.id)};
+    page.hidden = true;
+    const controller = feature.mount(page,{onNativeDialog:()=>layout.minimize(true)});
+    return {id:feature.id,tab,page,controller,reset:feature.embedded?()=>{}:dockPanes(page,pref+'panes.'+feature.id)};
   });
   function select(id) {
     const current = views.find(view => view.id === id) || views[0];
@@ -288,7 +292,12 @@ function createMusicPanel(features,source) {
       view.tab.tabIndex = selected ? 0 : -1;
       view.tab.setAttribute('aria-selected', String(selected));
     }
-    if (changed) shadow.querySelector('main').scrollTop = 0;
+    if (changed) {
+      shadow.querySelector('main').scrollTop=0;
+      for(const v of views) if(v!==current) v.controller?.onDeselect?.();
+      current.controller?.contextChanged?.();
+    }
+    requestAnimationFrame(()=>current.controller?.refreshLayout?.());
   }
   for (const [i, view] of views.entries()) {
     view.tab.onclick = () => select(view.id);
@@ -301,7 +310,22 @@ function createMusicPanel(features,source) {
       select(views[next].id); views[next].tab.focus();
     };
   }
-  select(cueSession.getItem(pref + 'feature'));
+  let lastRoute=location.href;
+  const hasExport=views.some(v=>v.id==='export');
+  const initial=cueSession.getItem(pref+'feature');
+  select(hasExport&&isPlaylist()?'export':initial);
+  // Track SPA navigation without rediscovering or mutating arbitrary DOM tabs.
+  const refresh=()=>{
+    if(!host.isConnected||host.style.display==='none')return;
+    if(location.href!==lastRoute){
+      lastRoute=location.href;
+      for(const v of views)v.controller?.contextChanged?.();
+      if(hasExport&&isPlaylist()&&!views.some(v=>v.controller?.isActive?.()))select('export');
+    }
+    for(const v of views)if(!v.page.hidden)v.controller?.refreshLayout?.();
+  };
+  setInterval(refresh,400);
+  window.addEventListener('resize',refresh);
   const layout = workspaceDock(host, shadow, pref, () => views.forEach(view => view.reset()));
   function open(restore=false) {
     const wasClosed = !host.isConnected || host.style.display === 'none';
@@ -310,9 +334,14 @@ function createMusicPanel(features,source) {
     host.style.display = 'block';
     layout(restore);
     cueSession.setItem('panel.open', 'yes');
-    if (wasClosed) for (const {controller} of views) controller?.onOpen?.();
+    if(wasClosed){
+      globalThis.CueAppearance?.attach(shadow,shadow.querySelector('nav'),{resizeFloating:layout.resizeFloating});
+      for(const {controller} of views)controller?.onOpen?.();
+      if(hasExport&&isPlaylist()&&!views.some(v=>v.controller?.isActive?.()))select('export');
+    }
+    refresh();
   }
-  el('hide').onclick = () => { host.style.display = 'none'; cueSession.removeItem('panel.open'); };
+  el('hide').onclick = () => { host.style.display = 'none'; cueSession.removeItem('panel.open'); for(const v of views)v.controller?.onHide?.(); };
   if (!window.name.startsWith('amazonMusicVerifier-') && cueSession.getItem('panel.open') === 'yes') open();
   return {open};
 }

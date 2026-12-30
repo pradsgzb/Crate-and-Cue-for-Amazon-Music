@@ -139,13 +139,13 @@
   'use strict';
   const registry=globalThis.CueProviders;
   if(registry.list().includes('youtube'))return;
-  const itemSelector='ytmusic-responsive-list-item-renderer,ytmusic-two-row-item-renderer,ytmusic-card-shelf-renderer,ytmusic-playlist-panel-video-renderer';
+  const itemSelector='ytmusic-responsive-list-item-renderer,ytmusic-two-row-item-renderer,ytmusic-card-shelf-renderer,ytmusic-playlist-panel-video-renderer,ytmusic-playlist-panel-video-wrapper-renderer';
   const ignoreSelector='[hidden],[inert],ytmusic-search-box,ytmusic-guide-renderer,ytmusic-player-bar,ytmusic-player-page,ytmusic-popup-container,ytmusic-dialog,[role="dialog"],nav,footer';
   const clean=v=>String(v??'').replace(/\s+/gu,' ').trim();
   const text=e=>clean(e?.textContent)||clean(e?.getAttribute('title'))||clean(e?.getAttribute('aria-label'));
   const all=(r,s)=>[...r.querySelectorAll(s)];
   const supports=h=>h==='music.youtube.com';
-  function route(value,base){try{if(!value)return null;const u=new URL(value,new URL('/',base));if(u.protocol!=='https:'||!supports(u.hostname))return null;const origin=u.origin;const v=u.searchParams.get('v'),list=u.searchParams.get('list');let m;
+  function route(value,base){try{if(!value)return null;const u=new URL(value,new URL('/',base));if(u.protocol!=='https:'||u.username||u.password||!supports(u.hostname))return null;const origin=u.origin;const v=u.searchParams.get('v'),list=u.searchParams.get('list');let m;
     if(u.pathname==='/watch'&&/^[\w-]{11}$/.test(v||''))return {type:'tracks',id:v,url:`${origin}/watch?v=${v}`};
     if((m=u.pathname.match(/^\/browse\/(MPRE[\w-]+)$/)))return {type:'albums',id:m[1],url:`${origin}/browse/${m[1]}`};
     if(u.pathname==='/playlist'&&/^[\w-]+$/.test(list||''))return {type:list.startsWith('OLAK5uy_')?'albums':'playlists',id:list,url:`${origin}/playlist?list=${list}`};
@@ -263,5 +263,188 @@
   function escape(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
   function html(rows,keys,title){return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>${escape(title)}</title><style>body{font:15px system-ui;background:#f4f6f8;color:#172236;margin:0;padding:32px}main{max-width:1400px;margin:auto}h1{font-size:28px;margin:8px 0}p{color:#536277}.table{overflow:auto;background:white;border:1px solid #d9e0e8;border-radius:12px}table{border-collapse:collapse;width:100%}th,td{padding:12px 16px;text-align:left;border-bottom:1px solid #e6ebf0;vertical-align:top;overflow-wrap:anywhere}th{background:#eaf0f4;white-space:nowrap}a{color:#08666a}small{letter-spacing:.1em;color:#08666a}tr:nth-child(even){background:#f8fafc}</style><main><small>CRATE &amp; CUE / PAGE EXPORT</small><h1>${escape(title)}</h1><p>${rows.length} records · ${escape(new Date().toLocaleDateString())} · Local music catalog</p><div class="table"><table><thead><tr>${keys.map(k=>`<th scope="col">${escape(columns[k])}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${keys.map(k=>{const v=r[k]||'';return `<td>${/^(songUrl|albumUrl)$/.test(k)&&safeMusicUrl(v)?`<a href="${escape(v)}" target="_blank" rel="noopener noreferrer">Open ${k==='songUrl'?'song':'album'}</a>`:escape(v)}</td>`;}).join('')}</tr>`).join('')}</tbody></table></div></main></html>`;}
   globalThis.CuePageExport=Object.freeze({supported,route,snapshot,scan,choose,referencedAlbums,columns,csv,urls,html});
+})();
+
+;
+/* Native YouTube Music action adapter. All account writes require an explicit user action. */
+(() => {
+  'use strict';
+  if(globalThis.CueProviderActions?.has('youtube'))return;
+  const clean=v=>String(v??'').normalize('NFKC').replace(/\s+/gu,' ').trim();
+  const visible=e=>!!e?.isConnected&&!!e.getClientRects().length&&!e.closest('[hidden],[inert]')&&getComputedStyle(e).visibility!=='hidden'&&!e.disabled&&e.getAttribute('aria-disabled')!=='true';
+  const all=(r,s)=>[...r.querySelectorAll(s)].filter(visible);
+  const unique=(r,s,description)=>{const a=all(r,s);if(a.length!==1)throw Error(`Expected one ${description}; found ${a.length}. No further action taken.`);return a[0];};
+  const wait=async(fn,ms=6500)=>{const until=performance.now()+ms;while(performance.now()<until){const value=fn();if(value)return value;await new Promise(r=>setTimeout(r,100));}throw Error('The expected native control did not appear. Inspect the player and retry manually.');};
+  const setInput=(input,value)=>{const proto=input.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(proto,'value').set.call(input,value);input.dispatchEvent(new Event('input',{bubbles:true,composed:true}));input.dispatchEvent(new Event('change',{bubbles:true,composed:true}));};
+  const adapter=()=>globalThis.CueProviders.get('music.youtube.com');
+  let busy=false;
+  async function exclusive(fn){if(busy)throw Error('A native action is already in progress.');busy=true;try{return await fn();}finally{busy=false;}}
+  async function openSave(record){return exclusive(async()=>{
+    const matches=adapter().snapshot(document).filter(x=>x.record.type===record.type&&(record.type==='album'?x.record.albumId===record.albumId:x.record.trackId===record.trackId));
+    const entry=matches.find(x=>visible(x.element));if(!entry)throw Error('The selected result is no longer on this page. Search again.');
+    const row=entry.element, direct=all(row,'button[aria-label="Save to playlist" i]');
+    if(direct.length===1){direct[0].click();return 'Save dialog requested. Choose the intended playlist in YouTube Music.';}
+    if(all(document,'ytmusic-menu-popup-renderer [role="menuitem"]').length)throw Error('Close the existing native menu before retrying.');
+    const menu=unique(row,'ytmusic-menu-renderer button[aria-label="Action menu" i]','action menu');menu.click();
+    const save=await wait(()=>{const found=all(document,'ytmusic-menu-popup-renderer [role="menuitem"][aria-label="Save to playlist" i],ytmusic-menu-navigation-item-renderer[role="menuitem"][aria-label="Save to playlist" i]');if(found.length>1)throw Error('Multiple Save to playlist controls are open.');return found[0];});
+    save.click();return 'Save dialog requested. Choose the intended playlist in YouTube Music.';
+  });}
+  async function preparePlaylist(name,description=''){return exclusive(async()=>{
+    name=clean(name);if(!name||name.length>150)throw Error('Playlist title must contain 1–150 characters.');
+    if(description.length>5000)throw Error('Description must contain at most 5000 characters.');
+    if(all(document,'ytmusic-playlist-form').length)throw Error('Close the existing playlist form before creating another.');
+    const existing=all(document,'ytmusic-guide-entry-renderer .title').filter(e=>clean(e.textContent).toLowerCase()===name.toLowerCase());if(existing.length)throw Error('A playlist with this title is visible. Select the existing playlist instead.');
+    unique(document,'ytmusic-guide-section-renderer button[aria-label="New playlist" i]','New playlist button').click();
+    const form=await wait(()=>all(document,'ytmusic-playlist-form').length===1?all(document,'ytmusic-playlist-form')[0]:null);
+    const title=unique(form,'#title-input input','playlist title field');setInput(title,name);
+    const desc=all(form,'textarea');if(description&&desc.length!==1)throw Error('Description field not recognized; complete the native form manually.');if(desc.length===1)setInput(desc[0],description);
+    // The captured UI defaults to Public. Never submit or silently accept that default.
+    const trigger=all(form,'[role="button"][aria-label^="Privacy,"]');if(trigger.length===1&&!/private/i.test(trigger[0].getAttribute('aria-label'))){trigger[0].click();const choice=await wait(()=>all(form,'[role="option"][aria-label^="Private,"]')[0]);choice.click();await wait(()=>/private/i.test(form.querySelector('[role="button"][aria-label^="Privacy,"]')?.getAttribute('aria-label')||''));}
+    return 'Playlist form prepared. Review privacy, title and description, then click Create in YouTube Music.';
+  });}
+  async function filterAlbums(){const chip=all(document,'ytmusic-chip-cloud-chip-renderer a[title="Show album results"]');if(chip.length===1&&chip[0].getAttribute('aria-selected')!=='true'){chip[0].click();return true;}return false;}
+  globalThis.CueProviderActions=globalThis.CueProviderActions||new Map();globalThis.CueProviderActions.set('youtube',Object.freeze({openSave,preparePlaylist,filterAlbums}));
+})();
+
+;
+/* Shared batch domain: exact normalized matching, explicit review and per-tab checkpoint. */
+(() => {
+  'use strict';
+  const norm=s=>String(s??'').normalize('NFKC').toLocaleLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu,' ').trim();
+  const albumTitle=s=>norm(String(s??'').replace(/\s*[([]\s*(?:(?:\d{4}\s+)?(?:remaster(?:ed)?|remix|mix|deluxe(?: edition)?|super deluxe(?: edition)?|(?:\d+(?:st|nd|rd|th)\s+)?anniversary(?: edition)?)(?:\s+\d{4})?)\s*[)\]]\s*$/i,''));
+  const equivalent=(a,b,type)=>{if(type!=='album')return norm(a)===norm(b);a=albumTitle(a);b=albumTitle(b);return a===b||(['the beatles the white album','the beatles white album'].includes(a)&&['the beatles','the white album','white album','the beatles the white album','the beatles white album'].includes(b));};
+  const trim=s=>String(s??'').trim();
+  function parse(line){
+    // Quoted fields allow commas inside titles and credits. Unquoted input uses
+    // title, artist, year; preserve parentheses unless a terminal year is explicit.
+    const raw=trim(line);const fields=[];let field='',quoted=false;
+    for(let i=0;i<raw.length;i++){const c=raw[i];if(c==='"'&&(quoted||!field.trim())){if(quoted&&raw[i+1]==='"'){field+='"';i++;}else quoted=!quoted;}else if(!quoted&&/[,|;\t]/.test(c)){fields.push(trim(field));field='';}else field+=c;}
+    if(quoted)throw Error('Unclosed quoted field: '+raw);fields.push(trim(field));
+    let year='';if(fields.length>1&&/^(?:19|20)\d{2}$/.test(fields.at(-1)))year=fields.pop();
+    let title=fields.shift();const suffix=title.match(/\s*\(((?:19|20)\d{2})\)\s*$/);
+    if(suffix&&!year){year=suffix[1];title=title.slice(0,suffix.index).trim();}
+    if(!title)throw Error('A music title or URL is required.');
+    return {query:raw,title,artist:fields.join(', '),year,status:'pending',urls:[]};
+  }
+  function matching(row,records,type){const candidates=records.filter(r=>r.type===type&&equivalent(row.title,r.title,type)&&(type!=='album'||!/^single$/i.test(r.releaseType||''))&&(!row.artist||(' '+norm(r.artists)+' ').includes(' '+norm(row.artist)+' ')));return {verified:candidates.filter(r=>!row.year||r.year===row.year),review:candidates.filter(r=>row.year&&r.year!==row.year)};}
+  function searches(row){return [...new Set([row.query,[row.title,row.artist,row.year].filter(Boolean).join(' '),[row.title,row.artist].filter(Boolean).join(' '),row.title].filter(Boolean))];}
+  function newRun(input,kind){
+    if(!['album','song'].includes(kind))throw Error('Unknown workflow.');
+    const source=trim(input).replace(/^```(?:json|csv|tsv|markdown|text)?\s*\n/i,'').replace(/\n```$/,'');
+    let rows;
+    const fromFields=(title,artist,year)=>{
+      if(typeof title!=='string'||!trim(title))throw Error('Each entry needs a title.');
+      year=trim(year);if(year&&!/^(?:19|20)\d{2}$/.test(year))throw Error('Release year must be four digits.');
+      title=trim(title);artist=trim(artist);
+      return {query:[title,artist,year].filter(Boolean).join(', '),title,artist,year,status:'pending',urls:[]};
+    };
+    if(/^(?:\[\s*(?:\{|"|\])|\{)/.test(source)){
+      let data;try{data=JSON.parse(source);}catch{throw Error('Invalid JSON list.');}
+      if(kind==='album'){
+        if(!Array.isArray(data))throw Error('Use a JSON array of album objects.');
+        rows=data.map(x=>typeof x==='string'?parse(x):fromFields(x?.['Album Name']??x?.title,x?.['Album Artist']??x?.Artist??x?.artist,x?.Year??x?.year));
+      }else{
+        const songs=Array.isArray(data)?data:data?.songs;
+        if(!Array.isArray(songs))throw Error('Use an array of songs or an object with a songs array.');
+        rows=songs.map(x=>typeof x==='string'?parse(x):fromFields(x?.songName??x?.title,x?.artistName??x?.artist,x?.year));
+      }
+    }else if(kind==='song'&&typeof playlistInput!=='undefined'&&/^(?:\|?\s*)?(?:song(?: name| title)?|title|track)\s*[,|;\t]/i.test(source)){
+      const parsed=playlistInput.parse(playlistInput.inspect(source));
+      rows=parsed.input.songs.map(x=>fromFields(x.songName,x.artistName,x.year));
+    }else rows=source.split(/\r?\n/).map(trim).filter(Boolean).map(parse);
+    if(kind==='album'){
+      const seen=new Set();rows=rows.filter(r=>{const k=/^https:\/\//i.test(r.title)?r.title:JSON.stringify([norm(r.title),norm(r.artist),r.year]);if(seen.has(k))return false;seen.add(k);return true;});
+    }
+    return {version:1,kind,index:0,input,rows};
+  }
+  const key=kind=>'provider.batch.v2.'+kind;
+  async function load(kind){
+    if(!['album','song'].includes(kind))return null;
+    const raw=cueSession.getItem(key(kind));
+    if(!raw)return null;
+    const run=JSON.parse(raw);
+    return run.version===1&&run.kind===kind&&Array.isArray(run.rows)&&Number.isInteger(run.index)&&run.index>=0&&run.index<=run.rows.length?run:null;
+  }
+  async function save(run){cueSession.setItem(key(run.kind),JSON.stringify(run));await cueStorage.flush();}
+  globalThis.CueBatch=Object.freeze({parse,matching,searches,newRun,load,save});
+})();
+
+;
+/* Read-only album batch state machine. One bounded search at a time. */
+(() => {
+  'use strict';
+  if (globalThis.CueAlbumRunner) return;
+  const batch = globalThis.CueBatch;
+  const engine = globalThis.CuePageExport;
+  const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const sameRoute = (actual, expected) => {
+    try {
+      const a = new URL(actual), b = new URL(expected);
+      return a.origin === b.origin && a.pathname === b.pathname &&
+        (a.searchParams.get('q') || '') === (b.searchParams.get('q') || '') &&
+        (a.searchParams.get('list') || '') === (b.searchParams.get('list') || '') &&
+        (a.searchParams.get('v') || '') === (b.searchParams.get('v') || '');
+    } catch { return false; }
+  };
+  function destination(run, provider) {
+    const row = run.rows[run.index];
+    if (!row) return '';
+    const direct=provider.route(row.query,location.href);
+    if(direct&&direct.type!=='albums')throw Error('Album collection requires an album link, not a song or playlist link.');
+    return direct?.url || provider.searchUrl(batch.searches(row)[row.attempt || 0]);
+  }
+  function recordOutcome(run, records, provider) {
+    const row = run.rows[run.index];
+    const direct = provider.route(row.query, location.href);
+    const {verified, review} = direct ? {
+      verified: records.filter(r => r.type === 'album' && r.albumUrl === direct.url), review: []
+    } : batch.matching(row, records, 'album');
+    row.candidates = [...new Set([...(row.candidates || []), ...review.map(r => r.albumUrl).filter(Boolean)])];
+    row.urls = [...new Set(verified.map(r => r.albumUrl).filter(Boolean))];
+    if (row.urls.length) row.status = 'matched';
+    else if (direct?.type === 'albums' && sameRoute(location.href, direct.url)) {
+      // A supplied link is not a title/year match. Preserve it separately.
+      row.status = 'provided link'; row.urls = [direct.url];
+    } else if (!direct && (row.attempt || 0) + 1 < batch.searches(row).length) {
+      row.attempt = (row.attempt || 0) + 1;
+      return;
+    } else row.status = row.candidates.length ? 'review' : 'no match';
+    run.index++;
+  }
+  async function step(run, provider, signal, onProgress = () => {}) {
+    if (!run.active || run.kind !== 'album' || signal.aborted) return;
+    if (!sameRoute(location.href, run.expected)) {
+      run.active = false; run.note = 'Navigation changed. Resume automatic collection to retry.';
+      await batch.save(run); return;
+    }
+    // Wait for the result DOM, with a finite deadline even for empty results.
+    for (let i = 0; i < 20 && !signal.aborted; i++) {
+      if (!sameRoute(location.href, run.expected)) return;
+      if (provider.snapshot(document).some(x=>x.record.type==='album')) break;
+      await delay(250);
+    }
+    if (signal.aborted) return;
+    // Use the visible native album filter once per search attempt, if available.
+    // It is a read-only filter; no playlist/account writes are performed.
+    const action = globalThis.CueProviderActions?.get(provider.id);
+    if (action?.filterAlbums && !run.rows[run.index].filterTried && !provider.route(run.rows[run.index].query, location.href)) {
+      run.rows[run.index].filterTried = true;
+      await batch.save(run);
+      if(signal.aborted)return;
+      if (await action.filterAlbums()) await delay(900);
+    }
+    if (signal.aborted || !sameRoute(location.href, run.expected)) return;
+    const result = await engine.scan({deep:true, signal, maxSteps:36, waitMs:200, stablePasses:3,onProgress});
+    if (signal.aborted || result.sourceUrl !== location.href || !sameRoute(location.href, run.expected)) return;
+    const before = run.index;
+    recordOutcome(run,result.rows,provider);
+    if (before === run.index) run.rows[run.index].filterTried = false;
+    if (run.index >= run.rows.length) { run.active = false; run.note = 'Automatic collection finished.'; }
+    else run.expected = destination(run,provider);
+    await batch.save(run);
+    if (run.active && !signal.aborted) { location.assign(run.expected); return true; }
+    return false;
+  }
+  globalThis.CueAlbumRunner = Object.freeze({sameRoute,destination,recordOutcome,step});
 })();
 

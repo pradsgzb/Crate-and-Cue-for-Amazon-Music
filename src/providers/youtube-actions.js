@@ -1,6 +1,7 @@
 /* Native YouTube Music action adapter. All account writes require an explicit user action. */
 (() => {
   'use strict';
+  if(globalThis.CueProviderActions?.has('youtube'))return;
   const clean=v=>String(v??'').normalize('NFKC').replace(/\s+/gu,' ').trim();
   const visible=e=>!!e?.isConnected&&!!e.getClientRects().length&&!e.closest('[hidden],[inert]')&&getComputedStyle(e).visibility!=='hidden'&&!e.disabled&&e.getAttribute('aria-disabled')!=='true';
   const all=(r,s)=>[...r.querySelectorAll(s)].filter(visible);

@@ -109,11 +109,11 @@
     const mount=target===c.root.host?c.root:target;
     for(const dir of directions){const e=document.createElement('div');e.className='cue-resize-handle cue-resize-'+dir;e.setAttribute('aria-label','Resize window '+({n:'top',ne:'top right',e:'right',se:'bottom right',s:'bottom',sw:'bottom left',w:'left',nw:'top left'}[dir]));e.title=e.getAttribute('aria-label');e.tabIndex=dir.length===1?0:-1;e.setAttribute('role','button');
       let drag=null;
-      const move=ev=>{if(!drag||ev.pointerId!==drag.id)return;ev.preventDefault();ev.stopImmediatePropagation();writeRect(target,resized(drag.r,dir,ev.clientX-drag.x,ev.clientY-drag.y));};
+      const move=ev=>{if(!drag||ev.pointerId!==drag.id)return;ev.preventDefault();ev.stopImmediatePropagation();const next=resized(drag.r,dir,ev.clientX-drag.x,ev.clientY-drag.y);if(c.resizeFloating)c.resizeFloating(next);else writeRect(target,next);};
       const finish=ev=>{if(ev?.pointerId!==undefined&&drag&&ev.pointerId!==drag.id)return;drag=null;window.removeEventListener('pointermove',move,true);window.removeEventListener('pointerup',finish,true);window.removeEventListener('pointercancel',finish,true);window.removeEventListener('blur',finish);};
       e.addEventListener('pointerdown',ev=>{if(ev.button!==0)return;ev.preventDefault();ev.stopImmediatePropagation();finish();drag={id:ev.pointerId,x:ev.clientX,y:ev.clientY,r:bounds(target.getBoundingClientRect())};window.addEventListener('pointermove',move,true);window.addEventListener('pointerup',finish,true);window.addEventListener('pointercancel',finish,true);window.addEventListener('blur',finish);});
       e.cueCancelResize=finish;
-      e.addEventListener('keydown',ev=>{const delta={ArrowLeft:[-16,0],ArrowRight:[16,0],ArrowUp:[0,-16],ArrowDown:[0,16]}[ev.key];if(!delta)return;ev.preventDefault();ev.stopPropagation();writeRect(target,resized(bounds(target.getBoundingClientRect()),dir,...delta));});
+      e.addEventListener('keydown',ev=>{const delta={ArrowLeft:[-16,0],ArrowRight:[16,0],ArrowUp:[0,-16],ArrowDown:[0,16]}[ev.key];if(!delta)return;ev.preventDefault();ev.stopPropagation();const next=resized(bounds(target.getBoundingClientRect()),dir,...delta);if(c.resizeFloating)c.resizeFloating(next);else writeRect(target,next);});
       mount.append(e);c.handles.push(e);
     }
   }
@@ -123,6 +123,7 @@
     if(c.reserve.checked!==reserve)c.reserve.checked=reserve;
     const native=nativePosition(c.root===document?c.scope:c.root);const target=fixedAncestor(c.anchor);
     // Existing docking controls continue to own docked geometry; icon buttons dispatch their original events.
+    if(c.root.host?.dataset.mini==='true'){release(c);removeHandles(c);return;}
     const requested=native?(modeOf(native.selectedOptions[0]?.textContent)||modeOf(native.value)||'float'):preference;
     updateDock(c,native,target,requested);
     const small=requested==='bottom'?innerHeight<500:innerWidth<700;
@@ -176,7 +177,7 @@
   .cue-resize-ne,.cue-resize-nw,.cue-resize-se,.cue-resize-sw{width:12px;height:12px}.cue-resize-ne{top:0;right:0;cursor:nesw-resize}.cue-resize-nw{top:0;left:0;cursor:nwse-resize}.cue-resize-se{bottom:0;right:0;cursor:nwse-resize}.cue-resize-sw{bottom:0;left:0;cursor:nesw-resize}
   .cue-resize-handle:hover,.cue-resize-handle:focus-visible{background:var(--cue-theme-accent,#75e4d4)!important;opacity:.65;outline:1px solid var(--cue-theme-focus,#75e4d4)}
   `;
-  function attach(root,anchor){
+  function attach(root,anchor,options={}){
     if(!anchor?.parentNode||contexts.has(root))return;
     let scope=anchor.parentElement||root.host;
     // Prefer the ancestor containing the common app header, not just one tool's tab body.
@@ -200,30 +201,19 @@
     if(dockAnchor?.parentNode)dockAnchor.parentNode.insertBefore(toolbar,dockAnchor);
     else if(header&&!header.contains(anchor))header.append(toolbar);
     else anchor.parentNode.insertBefore(toolbar,anchor);
-    const c={root,scope,anchor,toolbar,summary,theme:themeSelect,dockButtons,popup:controls,reset,reserve:reserveCheck,status:message,page:null,fixed:null,style};contexts.set(root,c);
+    const c={root,scope,anchor,toolbar,summary,theme:themeSelect,dockButtons,popup:controls,reset,reserve:reserveCheck,status:message,page:null,fixed:null,style,resizeFloating:options.resizeFloating};contexts.set(root,c);
     // Do not start the native title-bar drag from interactive controls.
     for(const type of ['pointerdown','mousedown','touchstart','click','dblclick'])toolbar.addEventListener(type,e=>e.stopPropagation());
     for(const [mode,b] of dockButtons)b.addEventListener('click',()=>activate(c,mode));
     function positionPopup(){const b=summary.getBoundingClientRect(),width=Math.min(280,innerWidth-16);controls.style.left=Math.max(8,Math.min(innerWidth-width-8,b.right-width))+'px';const h=controls.getBoundingClientRect().height;controls.style.top=Math.max(8,Math.min(innerHeight-h-8,b.bottom+6))+'px';}
     summary.addEventListener('click',()=>{if(controls.matches(':popover-open'))controls.hidePopover();else{controls.showPopover();positionPopup();}});
     controls.addEventListener('toggle',()=>{const open=controls.matches(':popover-open');summary.setAttribute('aria-expanded',String(open));if(open)positionPopup();});
-    c.onResize=()=>{if(controls.matches(':popover-open'))positionPopup();if(c.resizeTarget&&shown(c.resizeTarget)){const r=c.resizeTarget.getBoundingClientRect();if(r.left<0||r.top<0||r.right>innerWidth||r.bottom>innerHeight)writeRect(c.resizeTarget,bounds(r));}};window.addEventListener('resize',c.onResize);
+    c.onResize=()=>{if(controls.matches(':popover-open'))positionPopup();if(!c.resizeFloating&&c.resizeTarget&&shown(c.resizeTarget)){const r=c.resizeTarget.getBoundingClientRect();if(r.left<0||r.top<0||r.right>innerWidth||r.bottom>innerHeight)writeRect(c.resizeTarget,bounds(r));}};window.addEventListener('resize',c.onResize);
     reset.addEventListener('click',()=>{const n=nativePosition(root===document?scope:root),o=n&&[...n.options].find(o=>/reset/i.test(o.textContent));if(o){n.value=o.value;n.dispatchEvent(new Event('change',{bubbles:true,composed:true}));sync(c);}});
     themeSelect.addEventListener('change',()=>setTheme(themeSelect.value));reserveCheck.addEventListener('change',()=>{revision++;reserve=reserveCheck.checked;save(dockKey,reserve);sync(c);});
     applyPalette(c);sync(c);
   }
-  function discover(){
-    for(const c of [...contexts.values()])sync(c);
-    // Only recognized extension-owned open shadow roots; never attach to ordinary page controls.
-    for(const host of document.querySelectorAll('body > *,[id*="cue" i],[id*="amazon-music" i]')){
-      const root=host.shadowRoot;if(!root||contexts.has(root)||!/crate\s*&\s*cue/i.test(root.textContent||''))continue;
-      const ts=[...root.querySelectorAll('button,[role=tab]')];const a=ts.find(e=>/^(album urls|album collector)$/.test(clean(e.textContent))),b=ts.find(e=>/^(playlist text|playlist builder|playlist importer|link queue)$/.test(clean(e.textContent)));
-      if(a&&b){let common=a.parentElement;while(common&&!common.contains(b))common=common.parentElement;if(common&&common.querySelectorAll('button,[role=tab]').length<=12){attach(root,common);continue;}}
-      // Multi-pane layouts: find the common workspace without moving any original controls.
-      const hs=[...root.querySelectorAll('h1,h2,h3,h4,h5,[role=heading],legend,strong,span,div')].filter(e=>!e.closest('button,[role=tab]')&&/^(album urls|album collector|playlist text|playlist builder|playlist importer|link queue)$/.test(clean(e.textContent)));
-      const x=hs.find(e=>/album/.test(clean(e.textContent))),y=hs.find(e=>/playlist|link queue/.test(clean(e.textContent)));if(x&&y){let common=x.parentElement;while(common&&!common.contains(y))common=common.parentElement;if(common&&common.parentElement)attach(root,common);}
-    }
-  }
+  function discover(){for(const c of [...contexts.values()])sync(c);}
   globalThis.CueAppearance={attach,setTheme,themes};
   try{const v=revision;Promise.resolve(stored?.get([themeKey,oldKey,dockKey,layoutKey])).then(x=>{if(!x||revision!==v)return;const t=x[themeKey]||x[oldKey];if(Object.hasOwn(themes,t)){theme=t;if(!x[themeKey])save(themeKey,theme);}if(typeof x[dockKey]==='boolean')reserve=x[dockKey];if(['float','left','right','bottom'].includes(x[layoutKey]))preference=x[layoutKey];for(const c of contexts.values()){applyPalette(c);sync(c);}}).catch(()=>{});}catch{}
   try{chrome.storage?.onChanged?.addListener((changes,area)=>{if(area!=='local')return;if(Object.hasOwn(themes,changes[themeKey]?.newValue))theme=changes[themeKey].newValue;if(typeof changes[dockKey]?.newValue==='boolean')reserve=changes[dockKey].newValue;const l=changes[layoutKey]?.newValue;if(['float','left','right','bottom'].includes(l))preference=l;for(const c of contexts.values()){applyPalette(c);sync(c);}});}catch{}

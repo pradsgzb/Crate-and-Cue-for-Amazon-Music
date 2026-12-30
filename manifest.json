@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Crate & Cue – Album Finder & Playlist Builder",
-  "version": "1.0.0",
-  "description": "Find album links and build local playlists from text on Amazon Music, Spotify, Apple Music, YouTube Music and JioSaavn.",
+  "name": "Crate & Cue \u2013 Album Finder & Playlist Builder",
+  "version": "1.1.0",
+  "description": "Collect album links, build playlist queues and export music metadata on supported music services.",
   "permissions": [
     "storage",
     "activeTab"
@@ -29,22 +29,6 @@
         "https://jiosaavn.com/*"
       ],
       "js": [
-        "features/page-export/appearance.js"
-      ],
-      "run_at": "document_idle",
-      "all_frames": false
-    },
-    {
-      "matches": [
-        "https://music.amazon.in/*",
-        "https://music.amazon.com/*",
-        "https://open.spotify.com/*",
-        "https://music.apple.com/*",
-        "https://music.youtube.com/*",
-        "https://www.jiosaavn.com/*",
-        "https://jiosaavn.com/*"
-      ],
-      "js": [
         "core/config.js",
         "providers/registry.js",
         "core/storage.js",
@@ -56,7 +40,10 @@
         "features/albums/input.js",
         "features/playlists/input.js",
         "features/guide/model.js",
-        "features/guide/view.js"
+        "features/guide/view.js",
+        "features/page-export/appearance.js",
+        "features/page-export/engine.js",
+        "features/page-export/panel.js"
       ],
       "run_at": "document_idle"
     },
@@ -90,19 +77,6 @@
         "app.js"
       ],
       "run_at": "document_idle"
-    },
-    {
-      "matches": [
-        "https://music.amazon.in/*",
-        "https://music.amazon.com/*"
-      ],
-      "js": [
-        "features/page-export/engine.js",
-        "features/page-export/panel.js",
-        "features/page-export/integration.js"
-      ],
-      "run_at": "document_idle",
-      "all_frames": false
     }
   ],
   "minimum_chrome_version": "120",

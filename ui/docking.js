@@ -255,5 +255,12 @@ function workspaceDock(host, shadow, pref, resetPanes) {
   };
   window.addEventListener('resize',layout);
   layout();
-  return restore => {if (restore && minimized) minimize(false); else layout();};
+  const open = restore => {if (restore && minimized) minimize(false); else layout();};
+  open.minimize = minimize;
+  open.resizeFloating = rect => {
+    if(side!=='float'||minimized)return;
+    Object.assign(settings,{x:rect.left,y:rect.top,fw:rect.width,fh:rect.height});
+    layout();save();
+  };
+  return open;
 }

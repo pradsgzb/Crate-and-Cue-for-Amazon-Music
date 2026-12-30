@@ -1,3 +1,5 @@
+LEGACY AMAZON WORKFLOW REFERENCE — see README.md for current 1.1.0 clean installation and YouTube Music features.
+
 Crate & Cue 1.0.0
 =================
 

@@ -74,7 +74,7 @@
     $('panel').toggleAttribute('data-short',height < Math.max(190,footer.offsetHeight+100));
   }
   render();refreshLayout();
-  return {host,contextChanged,refreshLayout,stop:()=>controller?.abort(),focus:()=>$('scan').focus()};
+  return {host,contextChanged,refreshLayout,onDeselect:()=>controller?.abort(),onHide:()=>controller?.abort(),stop:()=>controller?.abort(),focus:()=>$('scan').focus()};
   }
   globalThis.CuePageExportView={mount};
 })();

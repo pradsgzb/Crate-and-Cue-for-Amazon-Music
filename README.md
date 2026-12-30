@@ -1,90 +1,139 @@
-# Crate & Cue — Amazon Music + YouTube Music
+# Crate & Cue — Album Finder & Playlist Builder
 
-Crate & Cue is a local Chrome music-workspace extension for collecting album links, managing guided music lists and exporting metadata. The provider-adapter update consolidates the Page Export, appearance and workspace integration layers and adds YouTube Music native-action and batch tooling. The installed extension's existing Amazon collector, importer, link queue, launcher and other provider integrations are retained.
+**Version 1.1.0 — Native multi-provider workspace**
 
-## Update your existing installation
+Crate & Cue is a Chrome Manifest V3 extension for collecting album URLs, building playlists from text, and exporting music metadata. It uses the current web player rather than downloading audio. The full source distribution contains everything needed to load the extension unpacked. No installer, previous patch, package-manager install, or build command is needed.
 
-1. Commit or back up your current extension directory and export important active runs.
-2. Extract this archive **into the existing extension root** (the directory containing `manifest.json`), retaining subdirectories and overwriting matching files.
-3. Open `chrome://extensions`, click **Reload** on the existing Crate & Cue card, and refresh Amazon Music or YouTube Music.
-4. Open the extension using its existing toolbar action or shortcut.
+## Clean installation (Chrome 120 or newer)
 
-No installer, manifest edits, new permissions or build step is required for the **previously installed Shared Themes & Docking / Titlebar release**, whose manifest already loads `features/page-export/appearance.js` on both music domains. Keep the same extension ID to retain local settings. The generated JavaScript is already in this archive. This is an extract-overwrite release update, **not a standalone installation**; the full original repository and manifest were not available in the build filesystem. If the previous appearance release was never installed on YouTube Music, this archive alone cannot register the entry point. Do not uninstall the existing extension or replace its manifest with a guessed one.
+1. Export important queues and reports before removing an older installation. Back up your existing source separately. Uninstalling an extension can remove its stored preferences/history; Chrome reloads also clear its session storage.
+2. Extract the **complete release ZIP into an empty directory**. `manifest.json`, `background.js`, `app.js`, `panel.js`, `features/`, and `icons/` must be in that directory, not one level higher.
+3. Open `chrome://extensions/`, enable Developer mode, and disable or remove the previous Crate & Cue installation to prevent two panels running at once. Click **Load unpacked** and select the extracted directory containing `manifest.json`.
+4. Verify that Chrome displays **version 1.1.0**. Refresh every previously open music-player tab. Open YouTube Music (`https://music.youtube.com/`), then click the extension toolbar icon or press `Alt+Shift+M`.
+5. YouTube Music must show **Album URLs · Playlist builder · Link queue · Page Export**. Amazon Music must show **Album URLs · Playlist creator · Link queue · Page Export**. All four use the native shared workspace. If the old two-tab YouTube UI remains, check that the previous installation is disabled, the selected unpacked directory is correct, and the tab was refreshed.
 
-## Workflows
+For future updates, either replace the files in the same unpacked directory and reload the extension, or extract the complete release into a new empty directory and load it. Do not run old patch installers. Using the same installed extension ID/path helps preserve local history and appearance preferences; export important work before any upgrade. The source and generated runtime files are both included.
 
-### Page Export — shared on Amazon Music and YouTube Music
+## Supported providers and features
 
-Open a music page, then choose Page Export (playlist detail pages select it automatically when the recognized workspace opens). Choose Auto, Songs, Albums or Unique album links. Scan loaded entries or use deep scrolling. Filter the preview, choose columns and download CSV, JSON, TXT or HTML. CSV protects against spreadsheet formula injection. HTML escapes metadata and permits supported HTTPS music links. The export contains metadata and links only, not music/audio. Missing provider metadata remains blank. YouTube album and single releases are distinguished by the optional Release type field. Song/video watch links are classified as playable track records; playlist, artist/profile and podcast links are not treated as songs or albums. Deep scan is bounded and only collects scroll-accessible entries; open additional native search filters separately if necessary.
+| Capability | Amazon Music (IN/US) | YouTube Music | Spotify / Apple Music / JioSaavn |
+| --- | --- | --- | --- |
+| Shared native workspace, themes, docking, window controls | Yes | Yes | Yes |
+| Automatic album URL collection | Existing collector | Native batch collector | Guided link queues |
+| Album/title/artist/year verification and review | Existing collector | Yes, when metadata is available | Guided |
+| Playlist input and queue | Existing importer | Native guided builder | Guided |
+| Native save/create actions | Existing importer | Native dialog preparation; user chooses destination and confirms | Provider UI manually |
+| Page Export (CSV, JSON, TXT, HTML) | Yes | Yes | Not implemented |
+| Link queue and local exports | Yes | Yes | Yes |
 
-### YouTube Music — Batch tools
+YouTube Music is not advertised as unattended, server-confirmed playlist automation. The supplied captures document search rows, Action menu, Save to playlist menu item, guide/sidebar and New playlist form, but not the final playlist chooser or server success response. Native actions are deliberately user-confirmed. No login data, private API tokens or music files are captured. The optional publisher-only OAuth build remains separate; no OAuth configuration is required for this release.
 
-The new Batch tools tab uses the common provider-aware workspace. Select Album URL collection or Playlist import (guided), paste one title, optional artist and optional year per line, then Start new list to save the batch. For albums, Run albums automatically searches one item at a time and advances through bounded alternatives. A route mismatch pauses the run. Use Pause auto collection to stop. Resume saved list restores the per-tab checkpoint; Run albums automatically restarts an unfinished album run. The automatic loop resumes when the recognized workspace is mounted on the expected search page. If the extension is hidden after a document reload, reopen it. Direct album links are retained as supplied links, not independently verified title/year matches. Year-qualified queries remain strict; unverified years go to review. Explicit singles are excluded from album-title matching but remain exportable in Page Export.
+## YouTube Music workflows
 
-For guided import, use Search current, Read current results, and choose the exact result. Save to playlist clicks that result's native action menu (or the direct Save button), then opens the native chooser. Choose the target playlist yourself and confirm the result before recording Confirm saved & next. Finding a match is not the same as saving a track. Search current opens the next item. Broaden search tries a finite sequence of alternate search strings. The complete batch can be exported as a JSON report, and matched links copied. Direct watch links may navigate to playback; a direct link without a supported visible result row cannot be saved by the new row adapter. Use native playback-page controls for that case. The supplied HTML did not contain the playlist chooser or server success feedback, so the extension deliberately does not select a target playlist or claim server verification.
+### Album URLs
 
-Create playlist opens YouTube Music's native form, fills title and optional description, and attempts to select Private. The source capture defaults to Public. Verify the native privacy choice and submit Create yourself. If the privacy selector or form is not recognized, complete the form manually. Duplicate visible playlist names are rejected. No account writes are performed automatically by the new adapter.
+Enter a title, artist and optional release year per line. Examples:
 
-### Amazon Music
-
-The existing Amazon collector and playlist importer retain their installed behavior, including the previous multi-edition search, title/year validation, fallback and navigation retry fixes. Their files are not overwritten by this update. The shared export engine retains the Amazon DOM adapter. Refer to the existing `README.txt` and original repository documentation for detailed Amazon collector controls, checkpoint history and guided tools.
-
-### Global appearance
-
-All 12 previous theme choices, compact icon docking, reserve page space on recognized layouts, floating resize handles, keyboard controls and responsive export footer are retained. Docking is guarded: when a page root cannot be resized safely, a warning is displayed instead of claiming non-overlapping docking. Unknown extension layouts remain untouched.
-
-## Architecture and extension points
-
-The new source uses a provider registry, adapter/strategy boundary, shared workflow state, and presentation components. No separate provider-specific exporter UI is copied. The original native shell and Amazon-specific action handlers are legacy integration points, not fully refactored in this release because their source was unavailable. Other existing music providers retain their original behavior; Page Export adapters for Spotify, Apple Music and JioSaavn are not implemented here.
-
-```
-src/
-  core/
-    registry.js         Provider contract and lookup
-    export-engine.js    Shared scanning, deduplication and serializers
-    batch.js            Query parsing, matching and checkpoint storage
-    album-runner.js     Read-only album batch state machine
-  providers/
-    amazon.js           Amazon DOM metadata adapter
-    youtube.js          YouTube DOM metadata adapter
-    youtube-actions.js  YouTube native menu/form actions
-  ui/
-    appearance.js       Shared themes, docking and resizing
-    export-panel.js     Shared export workspace
-    batch-panel.js      Shared batch workspace with injected actions
-    integration.js      Guarded attachment to existing shell
-features/page-export/  Generated runtime files loaded by installed manifest
-build-release.cjs      Deterministic local bundler (development only)
-tests/                 Offline browser and palette checks
+```text
+Abbey Road, The Beatles, 1969
+The Beatles (The White Album), 1968
+Aashiqui, 1990
+"Hello, Goodbye", The Beatles, 1967
 ```
 
-Register a new provider with a stable `id`, `name`, `supports(host)`, `route(value,base)`, `scope(doc)`, `snapshot(doc,base)`, `isPlaylist(doc)`, `itemSelector` and `ignoreSelector`. Snapshot returns `{element, record}` pairs using normalized `type`, `title`, `artists`, IDs and URLs. Optional `sourceTitle` and `warnings` enrich the shared export. The batch workflow additionally needs `searchUrl(query)` and a registered action adapter implementing available operations (`openSave`, `preparePlaylist`, `filterAlbums`). Keep DOM selectors and native mutations in the provider adapter. Register only tested hostnames. Add a fixture test and update the manifest through the original repository when supporting a new service.
+Use **Start new list** to prepare the queue. **Run albums automatically** executes bounded searches, uses the native Albums filter when available, scans scroll-accessible result rows and stores verified album URLs. Each item can produce multiple distinct album URLs. Missing or conflicting release years are review candidates rather than assumed matches; explicit singles are excluded from automatic album matching. A supplied album URL is kept as a provided link if its metadata cannot be independently verified. Search alternatives are bounded. Unexpected navigation pauses rather than blindly continuing; resume the saved list and restart automatic collection or skip the current row. Switching tools or closing the workspace pauses automatic YouTube collection.
 
-The existing `appearance.js` entry point includes a generated, guarded bundle so earlier installations can load the new provider registry, shared export and batch views on both providers without an installer. Standalone engine/panel/integration runtime files remain for backwards compatibility with the already-registered scripts. Edit files in `src/`, not the generated copies. To regenerate:
+Manual controls: **Search current**, **Broaden search**, **Show albums**, **Read current results** (fast loaded-only scan), **Scan all loaded sections** (bounded scrolling), and **Skip / next**. Review collected links in the batch-progress section, copy matched URLs, or download a JSON report. Resume restores a per-tab, per-workflow Chrome session checkpoint across ordinary page navigation. Extension reload, uninstall, tab close or browser restart may clear it. Export first.
 
-```sh
+Album JSON arrays with `Album Name`, optional `Album Artist`/`Artist`, and `Year` are accepted. Quoted titles/credits can contain delimiters. Duplicate album queries are removed; distinct versions and years remain separate. Use an exact title and artist where possible.
+
+### Playlist builder
+
+1. Paste one song title, optional artist and optional year per line (or JSON). Click **Start new list**.
+2. Click **Search current**. After the search results load, click **Read current results**. If needed, use **Broaden search** or **Scan all loaded sections**.
+3. Choose the correct recording. **Save to playlist** opens the selected song's native direct Save button or its row-specific triple-dot Action menu, then the native Save to playlist item. When the requested release year is not verified, **Review & save** requires explicit approval instead of silently accepting the candidate.
+4. The extension minimizes to make room for the native dialog. Select the intended destination in YouTube Music, verify that it was saved, then restore Crate & Cue with its restore button or toolbar icon. Click **Confirm saved & next**. This is a user-confirmed result, not a server-verified write. The next search is a separate action.
+5. **Create playlist** prepares the native New playlist form with title and optional description and attempts to select Private. The capture defaults to Public. Review privacy and click Create yourself. If the sidebar, form or privacy control is unavailable, open the native library/playlist form manually. A visible duplicate playlist name is rejected.
+
+The song queue accepts JSON arrays of objects (`songName`, `artistName`, `year`) or an object containing `songs`. Header-based song CSV/TSV/Markdown tables use the existing common input parser. Song occurrences are preserved. Direct watch links can navigate to playback; if no supported row is rendered, use the native playback-page Save control manually. Do not treat a found track as a saved track. The final destination picker has not been independently validated and is not auto-clicked.
+
+### Link queue
+
+The original guided link queue remains available for collecting canonical links, exporting local CSV/HTML lists, and optional publisher-configured OAuth flows. It is independent of the new native album and playlist checkpoints.
+
+## Page Export (Amazon Music and YouTube Music)
+
+Open a playlist, album, search, or supported list page. **Page Export** is a native tab and is automatically selected on playlist detail pages. It does not depend on discovering the native panel through DOM inspection. Choose Auto, Songs, Displayed albums or Unique referenced albums. Scan currently loaded records or scroll-accessible content. Filter the preview, customize columns and download CSV, JSON, TXT or HTML. Missing metadata stays blank. Export does not download music. Search filters and See More sections may require separate scans. The CSV writer guards against spreadsheet formula injection; HTML output escapes metadata and limits music links to supported HTTPS origins.
+
+## Amazon Music
+
+The uploaded baseline's `collector.js`, `album-page.js`, album view, playlist importer, ownership and history code remain intact. Prior multi-edition, title/year, fallback and navigation retry fixes are retained. See `README.txt` for the original detailed Amazon workflow and restrictions. The Amazon importer may create or change public playlists; review native destination and visibility before starting.
+
+## Appearance and window management
+
+The shared header contains Float, Dock left, Dock right and Dock bottom buttons, plus Appearance & layout. Select one of 12 global system/light/dark/developer-inspired/high-contrast themes. The same shell applies across all providers. Floating windows have eight resize handles backed by the native geometry manager; resizing is saved in the site's layout preferences. Use the native title drag to move and snap, minimize to make room, and reset layout from the appearance popover. Reserve page space is best-effort: unsupported provider layouts remain overlay-only and show a warning. On small screens, the tab strip wraps and the export area remains scrollable, with a Columns shortcut and a persistent export footer when height permits.
+
+## Architecture and development
+
+The manifest loads local scripts in order: common shell and input/storage modules, generated provider and view modules, Amazon-only legacy actions, then `app.js`. **`app.js` is the composition root**. It passes feature descriptors and the active provider's adapter/action capabilities into `createMusicPanel()`; the panel directly mounts native tabs in its closed Shadow DOM. No discovery script or installer is used. `CueAppearance.attach()` receives the actual root; the native window manager owns geometry. The same exporter and batch controller are used wherever their provider capabilities are registered.
+
+```text
+manifest.json                  MV3 registration
+app.js                         Provider detection and feature composition
+panel.js                       Native closed-shadow workspace and lifecycle
+core/                          Worker-validated storage and configuration
+ui/                            Native layout, theme defaults, pane arrangement
+providers/registry.js           Existing exact-origin URL and guide registry
+src/core/registry.js            Normalized metadata-provider registry
+src/core/export-engine.js       Shared scanning, normalization, exports
+src/core/batch.js               Structured input, matching, session checkpoint
+src/core/album-runner.js        Bounded read-only album state machine
+src/providers/amazon.js         Amazon metadata adapter
+src/providers/youtube.js        YouTube metadata adapter
+src/providers/youtube-actions.js Native YouTube action adapter
+src/ui/appearance.js           Global themes, dock toolbar, resize handles
+src/ui/export-panel.js         Shared export presentation
+src/ui/batch-panel.js          Shared native batch presentation
+features/page-export/          Generated runtime bundles
+features/albums/, collector.js  Existing Amazon album collector
+features/playlists/             Existing Amazon playlist importer/input parser
+features/guide/                 Existing guided queues
+connected/                      Optional publisher-only account connection
+build-release.cjs               Deterministic dependency-free source bundler
+scripts/package.py              Allowlisted browser-store package utility
+tests/                          Automated regressions
+```
+
+The Amazon write workflows remain legacy implementations rather than being completely rewritten behind the new action contract. This is an intentional compatibility boundary. The metadata adapter interface includes exact host matching, route normalization, page scope, snapshot extraction, playlist detection, optional warnings, and search routing for batch-capable providers. `snapshot()` emits `{element, record}` pairs with normalized song/album metadata. Register a provider in both the exact-origin URL registry and metadata registry, then add a tested action adapter and appropriate manifest matches. Shared UI does not need site-specific selectors. Add fixture tests for native operations and capability handling; never guess destination account actions or log secrets.
+
+Edit `src/` for shared feature changes and regenerate the committed runtime files:
+
+```bash
 node build-release.cjs
+node --test tests/*.test.cjs
+python tests/native-workspace-smoke.py
 ```
 
-No third-party runtime libraries or external services are introduced. Preferences/checkpoints are stored locally; the new batch uses a per-tab opaque session identifier and extension storage. Do not duplicate a tab with an active batch. Complete or pause the batch before starting other music tools. The extension never reads passwords, cookies or private API tokens. Private captured HTML is not included in this release.
+For the full captured-HTML browser suite, supply the directory of original page captures (not included in the public source ZIP):
 
-## Validation
-
-Tested using Chromium and real captured HTML with simulated native interactions, not authenticated live accounts. 23 browser checks passed (including 62 Amazon favorite songs + one displayed album, 12 Amazon search songs, 10 Amazon search albums, 8 YouTube playable records and 3 album/single records; native menu, private form preparation, integration and bounded fallback). The previous 37 appearance/window checks, 36 responsive checks and 11 palette contrast checks also passed. Browser fixtures simulate the original shell; the exact installed shell, full Chrome extension manifest/background integration, complete original repository tests, native playlist chooser, account writes and full multi-page automatic batch navigation were not verified. The captured YouTube search box itself is excluded from ordinary page exports; the captured main result section supplies the export rows.
-
-To reproduce development checks (Python Playwright + Chromium installed):
-
-```sh
-node build-release.cjs
-python tests/browser-smoke.py
-python tests/browser-smoke.py /path/to/private/captures
-python tests/shared-appearance-smoke.py
-python tests/shared-appearance-responsive-smoke.py
-node --test tests/shared-appearance-contrast.test.cjs
+```bash
+python tests/native-workspace-smoke.py /path/to/captures
+python tests/browser-smoke.py /path/to/captures
+python tests/album-editions-smoke.py
+python tests/album-edition-fallback-smoke.py
 ```
 
-The browser-smoke capture option expects the original attachment filenames. Other tests use synthetic fixtures. Run on a disposable browser profile for authenticated smoke tests and verify target playlist and privacy before any account change.
+The Python browser checks require Playwright and Chromium (set `CHROMIUM_PATH` where supported). Use `scripts/package.py` for a separate allowlisted runtime/store ZIP. See `ARCHITECTURE.md` for optional publisher builds and provider expansion. The full source ZIP is intentionally not a store-ready OAuth distribution; review provider terms and store disclosures before publishing.
 
-## Release scope
+## Validation and known limitations
 
-This is a source-level refactor of the shared exporter and its new YouTube workflows, plus a backward-compatible integration with the installed native UI. It does not claim complete feature parity for automatic playlist account writes, nor a complete migration of legacy Amazon-specific functionality. A future full-repository refactor should move both Amazon and YouTube native import/collector actions behind the same contract, replace the guarded shell adapter with direct component composition, and add live end-to-end validation for each provider.
+- Tests exercise actual manifest-ordered script sources in Chromium with the native **closed** shadow root preserved. Chrome storage and navigation/account interactions are mocked; captured DOM is genuine. A live authenticated YouTube Music/Amazon Music account was not used.
+- The system Chromium did not expose the extension service worker in a separate unpacked-load attempt. Actual Chrome installation on the user's machine remains the final verification step. The manifest and every referenced runtime file are statically checked.
+- Playlist chooser selection and native server confirmation remain manual. English native menu/form labels were tested against the supplied captures; alternate localization or changed provider layouts may require adapter changes.
+- Audio quality, release year, album references and song IDs may not be present in all provider layouts. Year verification is deliberately strict; a mismatched edition is not silently marked verified.
+- The favorite Amazon playlist capture yielded 62 songs and one separately displayed album record with this baseline extractor; song-only mode exports the 62 tracks. The current captured searches yielded 12 Amazon songs, 10 Amazon albums, 8 YouTube song/video records and 3 YouTube album/single records.
+- Retired patch-installer and discovery-shim tests were replaced with real native-workspace regression coverage. Older patch files are not required or shipped as runtime entry points.
+
+## Privacy and data
+
+All new batch/session data stays in Chrome storage, scoped by site and tab. Page Export reads the visible/mounted music DOM and does not send it to an external server. Native searches and playlist actions are requests to the music provider itself. Global appearance preferences are shared locally across sites. Data & help clears the selected site's existing storage; global theme preferences are independent. Exported files and native account playlists are separate. Support opens PayPal only on user request. No new Chrome permissions are introduced by 1.1.0.

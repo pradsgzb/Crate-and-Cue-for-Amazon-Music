@@ -3,13 +3,13 @@
   'use strict';
   const registry=globalThis.CueProviders;
   if(registry.list().includes('youtube'))return;
-  const itemSelector='ytmusic-responsive-list-item-renderer,ytmusic-two-row-item-renderer,ytmusic-card-shelf-renderer,ytmusic-playlist-panel-video-renderer';
+  const itemSelector='ytmusic-responsive-list-item-renderer,ytmusic-two-row-item-renderer,ytmusic-card-shelf-renderer,ytmusic-playlist-panel-video-renderer,ytmusic-playlist-panel-video-wrapper-renderer';
   const ignoreSelector='[hidden],[inert],ytmusic-search-box,ytmusic-guide-renderer,ytmusic-player-bar,ytmusic-player-page,ytmusic-popup-container,ytmusic-dialog,[role="dialog"],nav,footer';
   const clean=v=>String(v??'').replace(/\s+/gu,' ').trim();
   const text=e=>clean(e?.textContent)||clean(e?.getAttribute('title'))||clean(e?.getAttribute('aria-label'));
   const all=(r,s)=>[...r.querySelectorAll(s)];
   const supports=h=>h==='music.youtube.com';
-  function route(value,base){try{if(!value)return null;const u=new URL(value,new URL('/',base));if(u.protocol!=='https:'||!supports(u.hostname))return null;const origin=u.origin;const v=u.searchParams.get('v'),list=u.searchParams.get('list');let m;
+  function route(value,base){try{if(!value)return null;const u=new URL(value,new URL('/',base));if(u.protocol!=='https:'||u.username||u.password||!supports(u.hostname))return null;const origin=u.origin;const v=u.searchParams.get('v'),list=u.searchParams.get('list');let m;
     if(u.pathname==='/watch'&&/^[\w-]{11}$/.test(v||''))return {type:'tracks',id:v,url:`${origin}/watch?v=${v}`};
     if((m=u.pathname.match(/^\/browse\/(MPRE[\w-]+)$/)))return {type:'albums',id:m[1],url:`${origin}/browse/${m[1]}`};
     if(u.pathname==='/playlist'&&/^[\w-]+$/.test(list||''))return {type:list.startsWith('OLAK5uy_')?'albums':'playlists',id:list,url:`${origin}/playlist?list=${list}`};
