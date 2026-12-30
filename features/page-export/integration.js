@@ -93,6 +93,7 @@
       if(open&&active)instance.refreshLayout();
       visible=open;lastPath=route;wasPlaylist=playlist;return true;
     };
+    globalThis.CueAppearance?.attach(bar.getRootNode(),bar);
     sync();return {sync,tab};
   }
   function tick(){

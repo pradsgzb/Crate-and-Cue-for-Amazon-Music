@@ -29,6 +29,22 @@
         "https://jiosaavn.com/*"
       ],
       "js": [
+        "features/page-export/appearance.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    },
+    {
+      "matches": [
+        "https://music.amazon.in/*",
+        "https://music.amazon.com/*",
+        "https://open.spotify.com/*",
+        "https://music.apple.com/*",
+        "https://music.youtube.com/*",
+        "https://www.jiosaavn.com/*",
+        "https://jiosaavn.com/*"
+      ],
+      "js": [
         "core/config.js",
         "providers/registry.js",
         "core/storage.js",
