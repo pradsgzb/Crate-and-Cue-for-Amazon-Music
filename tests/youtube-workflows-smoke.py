@@ -6,7 +6,7 @@ import json, os, shutil
 from urllib.parse import urlparse, parse_qs
 from playwright.sync_api import sync_playwright
 
-from youtube_harness import BOOT, ORIGIN, STYLE, src, worker
+from youtube_harness import BOOT, ORIGIN, STYLE, src, worker, install_search
 
 GUIDE='<ytmusic-guide-entry-renderer><a href="/playlist?list=PLmix"><span class="title">My Mix</span></a></ytmusic-guide-entry-renderer>'
 ALBUM='''<ytmusic-two-row-item-renderer><yt-formatted-string class="title"><a href="/browse/MPRE{0}">{1}</a></yt-formatted-string><yt-formatted-string class="subtitle">{2} • The Beatles • {3}</yt-formatted-string></ytmusic-two-row-item-renderer>'''
@@ -98,6 +98,7 @@ with sync_playwright() as p:
     browser=p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH') or shutil.which('chromium'),args=['--no-sandbox'])
     def start(mode='normal'):
         ctx=browser.new_context()
+        install_search(ctx)
         ctx.route('**/*',respond)
         errors=[]
         ctx.on('page',lambda tab:tab.on('pageerror',lambda e:errors.append(str(e))))

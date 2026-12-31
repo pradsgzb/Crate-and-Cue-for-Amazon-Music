@@ -11,7 +11,7 @@ import shutil
 import sys
 from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
-from youtube_harness import BOOT, ORIGIN, STYLE, src, worker
+from youtube_harness import BOOT, ORIGIN, STYLE, src, worker, install_search
 
 DRAWER = '''<ytmusic-guide-renderer><ytmusic-guide-section-renderer>
   <button aria-label="New playlist">New playlist</button>
@@ -180,6 +180,7 @@ with sync_playwright() as pw:
         modes=os.environ['CUE_LIBRARY_CASES'].split(',')
     for mode in modes:
         context=browser.new_context(service_workers='block',viewport={'width':1440,'height':1500})
+        install_search(context)
         context.route('**/*',respond)
         errors=[]
         context.on('page',lambda tab:tab.on('pageerror',lambda e:errors.append(str(e))))

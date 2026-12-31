@@ -36,3 +36,29 @@ BOOT = r"""([worker,src])=>{
 }"""
 BOOT = BOOT.replace('__VERSION__', json.dumps(manifest['version']))
 STYLE="""<meta charset="utf-8"><style>ytmusic-playlist-shelf-renderer,ytmusic-playlist-add-to-option-renderer,ytmusic-responsive-list-item-renderer,ytmusic-guide-entry-renderer,ytmusic-responsive-header-renderer,ytmusic-playlist-form,ytmusic-menu-popup-renderer,ytmusic-add-to-playlist-renderer,ytmusic-confirm-dialog-renderer,yt-formatted-string{display:block}</style>"""
+
+
+def install_search(context):
+    """Play the site's Enter handler for the older full-navigation fixtures."""
+    context.add_init_script("""window.addEventListener('load',()=>{
+      const mount=()=>{
+      if(location.origin!=='https://music.youtube.com')return;
+      let input=document.querySelector('ytmusic-search-box input#input');
+      if(!input){
+        const box=document.createElement('ytmusic-search-box');
+        box.setAttribute('role','search');
+        box.innerHTML='<input id="input" role="combobox">';
+        document.body.prepend(box);
+        input=box.firstElementChild;
+      }
+      input.addEventListener('keydown',e=>{
+        if(e.key==='Enter' && input.value) {
+          e.preventDefault();
+          location.assign('/search?q='+encodeURIComponent(input.value));
+        }
+      });
+      };
+      mount();
+      new MutationObserver(()=>{if(!document.querySelector('ytmusic-search-box'))mount()})
+        .observe(document.body,{childList:true});
+    })""")

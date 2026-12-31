@@ -96,3 +96,31 @@ test('YouTube and Amazon share the form and collector but have separate write ad
   assert.ok(!amazon.includes('features/youtube/workflows.js'));
   assert.ok(!scripts.includes('features/playlists/importer.js'));
 });
+
+test('Reordered credits require every requested singer and whole names', () => {
+  const duet = { songName: 'Dancing Queen', artistName: 'Ana Lee, Ava Grey' };
+  assert.equal(yt.select(duet, [song('both', 'Ava Grey & Ana Lee')]).record.trackId, 'both');
+  for (const credit of ['Ana Lee', 'Ava Grey & Ana Leeman', 'Other']) {
+    const result = yt.select(duet, [song('wrong', credit)]);
+    assert.equal(result.record, undefined);
+    assert.match(result.reason, /credit differed/);
+  }
+});
+
+test('A unique title variant needs a matching artist and keeps edition distinctions', () => {
+  const wanted = { songName: 'Shree Morning Song', artistName: 'Singer' };
+  const candidate = (id, t) => song(id, 'Singer', '', t);
+  const joined = candidate('joined', 'Shri MorningSong');
+  const soundtrack = candidate('film', 'Shree Morning Song (From “Movie”)');
+  const exact = candidate('exact', wanted.songName);
+  for (const record of [joined, soundtrack, candidate('audio', 'Shree Morning Song [Official Audio]')]) {
+    assert.equal(yt.select(wanted, [record]).record.trackId, record.trackId);
+    assert.equal(yt.select({ songName: wanted.songName }, [record]).record, undefined);
+    assert.equal(yt.select(wanted, [{ ...record, artists: 'Other' }]).record, undefined);
+  }
+  for (const suffix of [' (Live)', ' (Remix)', ' II', ' (Cover)']) {
+    assert.equal(yt.select(wanted, [candidate('wrong', wanted.songName + suffix)]).record, undefined);
+  }
+  assert.equal(yt.select(wanted, [joined, soundtrack]).record, undefined);
+  assert.equal(yt.select(wanted, [joined, soundtrack, exact]).record.trackId, 'exact');
+});

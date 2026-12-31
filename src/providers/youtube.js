@@ -166,7 +166,7 @@
         stated
       ) &&
       stated !== text(album?.el) &&
-      (!artists || credits.some((c) => stated.includes(text(c.el))))
+      (!artists || credits.every((c) => stated.includes(text(c.el))))
     )
       artists = stated;
     const years = [

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Crate & Cue \u2013 Album Finder & Playlist Builder",
-  "version": "1.2.2",
+  "version": "1.2.4",
   "description": "Collect album links, build playlist queues and export music metadata on supported music services.",
   "permissions": [
     "storage",

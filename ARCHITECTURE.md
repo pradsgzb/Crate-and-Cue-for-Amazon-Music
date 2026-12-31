@@ -1,4 +1,4 @@
-# Crate & Cue 1.2.2
+# Crate & Cue 1.2.4
 
 ## Native composition and boundaries
 
@@ -79,6 +79,10 @@ The shared playlist creator takes a service object containing provider settings,
 The importer checks an open playlist first, then sidebar matches and the playlist library. Automatic import and guided creation share `src/providers/youtube-library.js`. The helper opens `/library/playlists`, scans the contents grid, and uses the New playlist tile. The foreground confirmation covers the title and visibility. Public is the default for new playlists. After Create, the helper uses the playlist opened by native navigation, including same-document route changes. It waits for the expected title and rejects a changing ID, an ID already observed before creation or a conflicting visibility label. If the Library remains open, the helper selects the Playlists filter if inactive, finds the exact card in the grid and checks the opened ID and title. A stale grid permits one read-only refresh. The sidebar can lack playlist URLs and is never used as proof of creation.
 
 Name matching normalizes Unicode, whitespace and case. Where the chooser exposes IDs it checks the exact ID. It rejects ambiguous names, conflicting IDs, multiple controls, stale searches and incomplete initial playlist scans. A known selected option is never toggled off. An opt-in visibility edit requires the expected title and unchanged form fields before Save.
+
+The helper types into the native YouTube Music song search field and submits with Enter or its search button. The expected search route is used only for validation. The importer accepts fresh results after full navigation, row replacement or a change in recording metadata on recycled rows. A stale query cannot authorize a save. The search loop checks the initial list, then the Songs filter and at most five vertical steps. A complete mounted playlist with a matching track count needs no further scrolling.
+
+The adapter prefers the recording’s Save button, then its Action menu. Additional attempts can target only the same row or a filtered row with the same recording ID. If the player ignores simulated input, a temporary prompt identifies the native control in the helper tab. No new extension permission is needed. Only a `SaveUnavailable` error raised before a playlist selection is recoverable per save. Identity conflicts, interrupted navigation and uncertain writes stop the import.
 
 Before a song selection or Create submission, the initiating tab stores a pending marker. A repeated uncertain save prompts for review. Missing picker evidence never causes an automatic second click. Final verification reads recording IDs from the destination song shelf, excluding recommendations. One delayed read is allowed for pending membership. Closing or navigating the controlling document stops further actions. The guided tools have separate checkpoints and retain manual row selection.
 

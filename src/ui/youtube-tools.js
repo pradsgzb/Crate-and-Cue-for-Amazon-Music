@@ -13,7 +13,7 @@ const youtubePlaylistService = {
     $('playlist-format').textContent =
       'Paste songs with optional artist and year, a spreadsheet, a Markdown table or playlist JSON.';
     $('public-note').textContent =
-      'Keep both tabs open. New playlists default to Public. Existing visibility stays unchanged unless you select the checkbox below.';
+      'Keep both tabs open and the search tab active. Follow any highlighted prompts there. New playlists default to Public. Existing visibility changes only if checked below.';
     const settings = document.createElement('div');
     settings.className = 'playlist-options';
     settings.innerHTML = `

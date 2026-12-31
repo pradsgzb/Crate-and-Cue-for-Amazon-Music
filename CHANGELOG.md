@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.2.4 — YouTube Music playlist imports (2026-12-30)
+
+- Type song queries in the native search box. Remove direct search URL fallback and check for fresh results when rows are reused.
+- Match loaded songs before filtering or scrolling. Limit scrolling to five steps per query and stop on a match.
+- Recover missing song menus on the same recording and highlight controls when YouTube Music needs user input.
+- Preserve multiple artist credits, recognize limited title variants and explain mismatches in the retry log.
+- Test first-screen matches, lazy loading, blocked menus, repeated imports and stale results in Chromium.
+
+## 1.2.3 — YouTube Music song search and saving (2026-12-30)
+
+- Use the search box in the helper tab. Verify the query and wait for fresh results. Keep direct URL search as a fallback.
+- Prefer a direct Save control or a song row with an Action menu, then try the same recording’s context menu if needed. Recognize nested menu labels and choosers that open directly.
+- Keep going after an unavailable Save menu or missing chooser before playlist selection. Preserve the affected song and reason for retry.
+- Log search, selection, menu and chooser steps separately. Test single-page and full-page searches, stale results and failure recovery in Chromium.
+
 ## 1.2.2 — YouTube Music Library creation (2026-12-30)
 
 - Create from the Library grid in both automatic and guided modes. Default new playlists to Public and confirm the title and visibility in the original tab.

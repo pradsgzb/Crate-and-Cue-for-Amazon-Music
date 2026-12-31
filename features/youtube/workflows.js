@@ -527,39 +527,76 @@ const youtubeImport = (() => {
       .replace(/\b(?:and|feat|featuring|ft)\b/gu, ' ')
       .replace(/\s+/gu, ' ')
       .trim();
-  const creditMatches = (wanted, actual) =>
-    !wanted || (artist(wanted) !== '' && (' ' + artist(actual) + ' ').includes(' ' + artist(wanted) + ' '));
-  const direct = (row) => (route(row.songName)?.type === 'tracks' ? route(row.songName) : null);
-  function songKey(row) {
-    return direct(row)?.id || JSON.stringify([norm(row.songName), artist(row.artistName), row.year || '']);
+  function creditMatches(wanted, actual) {
+    if (!wanted) return true;
+    const credits = ' ' + artist(actual) + ' ';
+    const contains = (name) => Boolean(name && credits.includes(' ' + name + ' '));
+    if (contains(artist(wanted))) return true;
+    // Multiple requested singers can be credited in a different order.
+    const names = String(wanted)
+      .split(/\s*(?:[,;&]|\b(?:feat\.?|featuring|ft\.?)\s+)\s*/iu)
+      .map(artist);
+    return names.length > 1 && names.every(contains);
   }
+  // Only strip explicit soundtrack attribution and audio labels, never an
+  // edition, remix, cover, live performance or volume number.
+  const titleKey = (title) =>
+    norm(
+      String(title || '').replace(
+        /\s*(?:\(|\[)\s*(?:from\s+["“'‘][^"”'’]+["”'’]|official audio)\s*(?:\)|\])\s*$/iu,
+        ''
+      )
+    )
+      .replace(/\bshree\b/gu, 'shri')
+      .replace(/ /gu, '');
   function select(row, records, yearSearch) {
     const id = direct(row)?.id;
-    const candidates = [
-      ...new Map(
-        records
-          .filter(
-            (r) =>
-              r.type === 'song' &&
-              r.trackId &&
-              (id
-                ? r.trackId === id
-                : !/^((music )?video)$/i.test(r.releaseType || '') &&
-                  norm(row.songName) &&
-                  norm(r.title) === norm(row.songName) &&
-                  creditMatches(row.artistName, r.artists))
-          )
-          .map((r) => [r.trackId, r])
-      ).values(),
-    ];
+    const title = norm(row.songName),
+      variant = titleKey(row.songName);
+    let wrongArtist = '',
+      wrongTitle = '';
+    const exact = new Map(),
+      alternates = new Map();
+    for (const r of records) {
+      if (r.type !== 'song' || !r.trackId) continue;
+      if (id) {
+        if (r.trackId === id) return { record: r };
+        continue;
+      }
+      if (!title || /^(?:music )?video$/i.test(r.releaseType || '')) continue;
+      const same = norm(r.title) === title;
+      const equivalent = !!row.artistName && variant.length >= 8 && titleKey(r.title) === variant;
+      if (!same && !equivalent) {
+        if (!wrongTitle && row.artistName && creditMatches(row.artistName, r.artists)) wrongTitle = r.title;
+        continue;
+      }
+      if (!creditMatches(row.artistName, r.artists)) {
+        if (same && !wrongArtist) wrongArtist = r.artists || 'no visible credit';
+        continue;
+      }
+      (same ? exact : alternates).set(r.trackId, r);
+    }
+    const candidates = [...exact.values()];
+    if (!candidates.length && alternates.size > 1)
+      return { reason: 'Multiple recordings match a title variant. Review in guided mode.' };
+    if (!candidates.length) candidates.push(...alternates.values());
     const preferred = candidates.find((r) => !row.year || r.year === row.year);
-    if (preferred) return { record: preferred };
+    if (preferred) return { record: preferred, variant: !exact.size };
     const unknown = candidates.filter((r) => !r.year);
-    if (row.year && yearSearch && unknown.length === 1) return { record: unknown[0], unlisted: true };
+    if (row.year && yearSearch && unknown.length === 1)
+      return { record: unknown[0], unlisted: true, variant: !exact.size };
     if (unknown.length > 1)
       return { reason: 'Multiple recordings have no listed year. Choose one in guided mode.' };
     if (candidates.length) return { reason: 'The requested release year could not be verified.' };
+    if (wrongArtist)
+      return { reason: 'Title matched, but the credit differed (' + wrongArtist.slice(0, 95) + ').' };
+    if (wrongTitle)
+      return { reason: 'Artist matched, but the title differed (e.g. “' + wrongTitle.slice(0, 95) + '”).' };
     return { reason: 'No song matched the requested title and artist.' };
+  }
+  const direct = (row) => (route(row.songName)?.type === 'tracks' ? route(row.songName) : null);
+  function songKey(row) {
+    return direct(row)?.id || JSON.stringify([norm(row.songName), artist(row.artistName), row.year || '']);
   }
   function searches(row) {
     if (direct(row)) return [direct(row).url];
@@ -693,7 +730,7 @@ const youtubeImport = (() => {
     }
     async function visit(url) {
       check();
-      if (new URL(url).origin !== origin) throw Error('Invalid verification address.');
+      if (!['tracks', 'playlists'].includes(route(url)?.type)) throw Error('Invalid verification address.');
       const previous = verifier.document;
       protectedDoc = null;
       verifier.location.replace(url);
@@ -785,9 +822,13 @@ const youtubeImport = (() => {
         playlistGuard,
         'playlist tracks or an explicit empty playlist'
       );
+      const total = provider.playlistCount(doc);
+      const mountedSongs = provider.snapshot(doc).filter(inPlaylist);
+      const complete =
+        total !== null && total === mountedSongs.length && mountedSongs.every((x) => x.record.trackId);
       const result = await CuePageExport.scan({
         doc,
-        deep: true,
+        deep: !complete,
         signal,
         include: (item) => {
           if (!inPlaylist(item)) return false;
@@ -821,24 +862,182 @@ const youtubeImport = (() => {
         throw Error('Playlist scan is incomplete. Check for unlisted or unavailable songs before retrying.');
       return new Map(records.map((r) => [r.trackId, r]));
     }
+    // YouTube Music can recycle the same elements for multiple queries.
+    // Check both row identity and content before trusting an in-place update.
+    function searchRows(doc) {
+      const page = doc.querySelector('ytmusic-search-page');
+      return provider
+        .snapshot(doc)
+        .filter(
+          ({ element }) =>
+            !element.closest('ytmusic-playlist-shelf-renderer') &&
+            (!page || element.closest('ytmusic-search-page'))
+        );
+    }
+    const fingerprint = ({ record: r }) => JSON.stringify([r.trackId, r.albumId, r.title, r.artists, r.year]);
+    let lastSearchDoc, lastQueryUrl;
+    async function openSearch(row, query, url) {
+      check();
+      if (actions.hasOpenMenu(protectedDoc)) {
+        // A checked option or obscured pop-up can remain on the page.
+        // Leave it without ever toggling the playlist or clicking Save twice.
+        logRow(row, 'Leaving the previous menu and reopening the destination.');
+        await visit(dest.url);
+        await wait(
+          () => provider.sourceTitle(protectedDoc),
+          10000,
+          () => guardPage(dest.url),
+          'playlist title'
+        );
+        playlistGuard();
+      }
+      const doc = protectedDoc,
+        from = doc.location.href;
+      if (
+        CueAlbumRunner.sameRoute(from, url) &&
+        searchRows(doc).length &&
+        doc === lastSearchDoc &&
+        url === lastQueryUrl
+      )
+        return doc;
+      logRow(row, 'Typing into the YouTube Music search box.');
+      const controls = await actions.prepareSearch(doc, query, () => guardPage(from));
+      guardPage(from);
+      const prior = new Map(searchRows(doc).map((x) => [x.element, fingerprint(x)]));
+      const oldMessages = new Set(actions.emptyResults(doc));
+      lastSearchDoc = null;
+      protectedDoc = null;
+      controls.submit();
+      const start = Date.now();
+      let retried = false,
+        dismiss;
+      try {
+        while (Date.now() - start < 14000) {
+          check();
+          const next = verifier.document,
+            here = next.location.href;
+          if (CueAlbumRunner.sameRoute(here, url)) {
+            if (
+              next.readyState !== 'loading' &&
+              (next !== doc ||
+                searchRows(next).some((x) => prior.get(x.element) !== fingerprint(x)) ||
+                actions.emptyResults(next).some((e) => !oldMessages.has(e)))
+            ) {
+              protectedDoc = lastSearchDoc = next;
+              lastQueryUrl = url;
+              logRow(row, 'Search box submitted. Results opened for the requested query.');
+              return next;
+            }
+          } else if (next === doc && here === from) {
+            if (!retried && Date.now() - start >= 850) {
+              retried = true;
+              logRow(row, 'Trying the search box’s Initiate search button.');
+              controls.retry();
+            } else if (!dismiss && Date.now() - start >= 2600) {
+              logRow(row, 'Waiting for Enter in the helper tab’s search box.');
+              dismiss = controls.prompt();
+            }
+          } else throw Error('The search tab left the requested query. No selection was made.');
+          await delay(100);
+        }
+        if (CueAlbumRunner.sameRoute(verifier.document.location.href, url)) {
+          protectedDoc = verifier.document;
+          logRow(row, 'The results did not refresh for the typed query. No stale result was selected.');
+          return null;
+        }
+        throw Error(
+          'The search box did not submit. Keep the helper tab active and press Enter when prompted.'
+        );
+      } finally {
+        dismiss?.();
+      }
+    }
+    // Search results are not a playlist export. Check the mounted list
+    // before filtering or moving the page and stop on the first valid hit.
+    async function matchResults(row, doc, query, guard) {
+      const candidates = new Map();
+      let rows = [],
+        steps = 0,
+        filtered = false;
+      function inspect() {
+        guard();
+        rows = searchRows(doc).filter(({ record }) => record.type === 'song' && record.trackId);
+        for (const { record } of rows) candidates.set(record.trackId, record);
+        const matched = select(row, [...candidates.values()], false);
+        if (matched.record && !rows.some((x) => x.record.trackId === matched.record.trackId)) return null;
+        return matched.record ? matched : null;
+      }
+      function report(match) {
+        const where = steps
+          ? 'after ' + steps + ' scroll step(s)'
+          : filtered
+            ? 'in loaded Songs results'
+            : 'in initially loaded results';
+        logRow(row, 'Checked ' + candidates.size + ' song(s) · ' + where + '.');
+        if (match.variant) logRow(row, 'Matched a title variant with the requested artist credit.');
+        return match;
+      }
+      await actions.waitForResults(doc, 'song', guard);
+      let matched = inspect();
+      if (matched) return report(matched);
+      if (actions.filter(doc, 'song', guard)) {
+        filtered = true;
+        await actions.waitForResults(doc, 'song', guard, true);
+        matched = inspect();
+        if (matched) return report(matched);
+      }
+      // Only the vertical results container is relevant. Ignore page
+      // carousels and stop when further motion cannot reveal new songs.
+      let scroller = rows[0]?.element.parentElement;
+      while (
+        scroller &&
+        !(
+          scroller.clientHeight &&
+          scroller.scrollHeight > scroller.clientHeight + 4 &&
+          /auto|scroll/.test(doc.defaultView.getComputedStyle(scroller).overflowY)
+        )
+      )
+        scroller = scroller.parentElement;
+      scroller = scroller || doc.scrollingElement;
+      for (let i = 0; i < 5 && rows.length && scroller?.isConnected; i++) {
+        guard();
+        const top = scroller.scrollTop,
+          extent = scroller.scrollHeight - scroller.clientHeight;
+        if (extent - top < 4) break;
+        scroller.scrollTop = Math.min(extent, top + Math.max(200, Math.floor(scroller.clientHeight * 0.85)));
+        steps++;
+        await delay(230);
+        matched = inspect();
+        if (matched) return report(matched);
+        if (scroller.scrollTop <= top) break;
+        if (scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop < 4) {
+          await delay(260);
+          matched = inspect();
+          if (matched) return report(matched);
+        }
+      }
+      const result = select(
+        row,
+        [...candidates.values()],
+        Boolean(row.year && query.endsWith(' ' + row.year))
+      );
+      if (result.record && !rows.some((x) => x.record.trackId === result.record.trackId))
+        return report({ reason: 'The dated result left the visible song list. Review in guided mode.' });
+      return report(result);
+    }
     async function find(row) {
       let reason = '';
       for (const query of searches(row)) {
         const url = direct(row)?.url || provider.searchUrl(query);
+        phase = direct(row) ? 'Opening recording' : 'Searching YouTube Music';
         logRow(row, 'Search ' + query);
-        const doc = await visit(url);
+        const doc = direct(row) ? await visit(url) : await openSearch(row, query, url);
+        if (!doc) {
+          reason = 'The search results did not refresh.';
+          continue;
+        }
         const guard = () => guardPage(url);
-        if (!direct(row)) {
-          try {
-            await actions.waitForResults(doc, 'song', guard);
-            if (actions.filter(doc, 'song', guard)) await actions.waitForResults(doc, 'song', guard, true);
-          } catch (e) {
-            guard();
-            if (!e.message.includes('expected song results')) throw e;
-            reason = e.message;
-            continue;
-          }
-        } else {
+        if (direct(row)) {
           const id = direct(row).id;
           const entry = await wait(
             () => provider.watchEntry(doc, id) || provider.snapshot(doc).find((x) => x.record.trackId === id),
@@ -848,19 +1047,15 @@ const youtubeImport = (() => {
           );
           return { record: entry.record, doc, guard };
         }
-        const scan = await CuePageExport.scan({
-          doc,
-          deep: true,
-          signal,
-          maxSteps: 28,
-          waitMs: 200,
-          stablePasses: 3,
-        });
-        guard();
-        if (scan.changed) throw Error('Search changed while selecting a recording.');
-        const match = select(row, scan.rows, Boolean(row.year && query.endsWith(' ' + row.year)));
-        if (match.record) return { ...match, doc, guard };
-        if (!reason || match.reason.startsWith('Multiple')) reason = match.reason;
+        try {
+          const match = await matchResults(row, doc, query, guard);
+          if (match.record) return { ...match, doc, guard };
+          if (!reason || match.reason.startsWith('Multiple')) reason = match.reason;
+        } catch (e) {
+          guard();
+          if (!e.message.includes('expected song results')) throw e;
+          reason = e.message;
+        }
       }
       return { reason };
     }
@@ -942,12 +1137,34 @@ const youtubeImport = (() => {
           continue;
         }
         phase = 'Saving songs';
-        const result = await actions.addSong(r, dest, match.doc, match.guard, async () => {
-          pending.add(receipt(row));
-          row.status = 'awaiting verification';
-          logRow(row, 'Saving to “' + name + '”.');
-          await savePending();
-        });
+        const save = () =>
+          actions.addSong(
+            r,
+            dest,
+            match.doc,
+            match.guard,
+            async () => {
+              pending.add(receipt(row));
+              row.status = 'awaiting verification';
+              logRow(row, 'Saving to “' + name + '”.');
+              await savePending();
+            },
+            (message) => logRow(row, message)
+          );
+        let result;
+        try {
+          result = await save();
+        } catch (e) {
+          check();
+          // Only an unavailable menu/chooser *before* the playlist button
+          // is clicked is recoverable. Never replay a playlist submission.
+          if (!(e instanceof actions.SaveUnavailable) || row.status === 'awaiting verification') throw e;
+          row.status = 'save unavailable';
+          row.detail = e.message + ' No playlist selection was made.';
+          chosen.delete(row.track);
+          logRow(row, row.detail + ' Continuing with the next song.');
+          continue;
+        }
         row.submitted = result === 'submitted';
         row.status = row.submitted ? 'awaiting verification' : result;
         logRow(row, result + ' · pending playlist scan');
@@ -967,6 +1184,9 @@ const youtubeImport = (() => {
         if (row.verified) {
           pending.delete(receipt(row));
           row.status = 'verified present';
+        } else if (row.status === 'save unavailable') {
+          logRow(row, 'Not saved. Included in Prepare retry.');
+          continue;
         } else {
           row.status = 'membership unverified';
           row.detail = 'Recording ID ' + row.track + ' was absent from the final playlist scan.';
@@ -1009,7 +1229,7 @@ const youtubePlaylistService = {
     $('playlist-format').textContent =
       'Paste songs with optional artist and year, a spreadsheet, a Markdown table or playlist JSON.';
     $('public-note').textContent =
-      'Keep both tabs open. New playlists default to Public. Existing visibility stays unchanged unless you select the checkbox below.';
+      'Keep both tabs open and the search tab active. Follow any highlighted prompts there. New playlists default to Public. Existing visibility changes only if checked below.';
     const settings = document.createElement('div');
     settings.className = 'playlist-options';
     settings.innerHTML = `
