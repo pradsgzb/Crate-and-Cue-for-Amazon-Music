@@ -106,7 +106,9 @@ const cueStudio = (() => {
         item.append(node('strong', r.status + (r.score != null ? ' · ' + r.score + '/100' : '')));
         if (r.reason) item.append(node('small', r.reason));
         if (maySelect && r.status === 'Review')
-          item.append(node('small', 'Select only to accept a single exact title result without an artist.'));
+          item.append(node('small', cuePlayer.id === 'amazon' ?
+            'Artist missing. Check the first-song option before selecting this title.' :
+            'Select only to accept a single exact title result without an artist.'));
         if (r.song.source) item.append(node('small', r.song.source));
         list.append(item);
         if (r.candidates?.length) {
@@ -131,6 +133,7 @@ const cueStudio = (() => {
                 if (!confirm('Use ' + P.label(c.record) + ' (' + id + ') for ' + P.label(r.song) + '?')) return;
                 r.song.chosenId = id;
                 r.record = c.record;
+                delete r.firstSong;
                 r.status = 'Ready';
                 r.selected = true;
                 r.reason = 'Chosen manually · ' + id;
@@ -171,6 +174,18 @@ const cueStudio = (() => {
         );
     }
     wrap.append(tools, list);
+    if (writable && cuePlayer.id === 'amazon' && group.matching !== 'strict' &&
+        rows.some(r => ['Missing', 'Review', 'Unconfirmed'].includes(r.status) &&
+          P.useAmazonOrder(r.song, {...P.policyFor(group), amazonFirst: true}))) {
+      const option = node('label', null, 'cc-item');
+      const check = node('input');
+      check.type = 'checkbox';
+      check.className = 'amazon-first-song';
+      check.checked = group.amazonFirst !== false;
+      check.onchange = () => { group.amazonFirst = check.checked; };
+      option.append(check, document.createTextNode('Use Amazon’s order for ties and the first song if no match is found'));
+      wrap.append(option);
+    }
     draw();
   }
   function download(name, content, type = 'application/json') {
@@ -1069,6 +1084,13 @@ const cueStudio = (() => {
               else if (out.submitted) r.status = 'Unverified';
               else if (r.candidates.length && resolveOnly) r.status = 'Review';
               else r.status = out.status === 'no song result' ? 'No match' : 'Unresolved';
+              const pick = out.choice || out.selected;
+              if (source.id === 'amazon' && pick?.fallback) r.firstSong = pick;
+              if (r.firstSong && r.firstSong.id === (out.track || out.choice?.id)) {
+                r.reason = 'First song fallback · ' + P.label(r.firstSong) + ' · ' + r.firstSong.id +
+                  (out.detail ? ' · ' + out.detail : '');
+                r.score = undefined;
+              }
               P.note(
                 ['Unverified', 'Unresolved', 'No match'].includes(r.status) ? 'Warn' : 'Debug',
                 'Row outcome',

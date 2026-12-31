@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.4 · Amazon Music search order · 2026-12-31
+
+- Break ties among qualifying Amazon matches using result order, including identical song and artist credits on different releases.
+- Default to the first song when no match qualifies. The review checkbox and Studio’s Strict mode allow manual review instead. Keep explicit recording IDs, destination comparisons and other services separate.
+- Check the Amazon overflow menu ID against the selected song and report fallback choices alongside their verification status.
+- Test the Songs carousel, optional saved HTML replay, lower-ranked exact results, missing matches, stale pages and duplicate prevention.
+
 ## 2.0.3 · Amazon Music recording matches · 2026-12-31
 
 - Compare song titles and artist credits using Amazon Music’s displayed metadata. Recognize track menus next to the song details and check the recording ID before opening the picker.

@@ -342,13 +342,14 @@ function mountPlaylistCreator(root, {service} = {}) {
       planView.hidden=true;
       cuePlans.note('Info','Approved playlist',{count:plan.rows.filter(r=>r.selected).length});
       const prepared=cuePlans.input(group);
-      const report = await importer(prepared, {...settings, policy,binding:plan.binding,selected,intent:cuePlans.intent,verifier, ownerToken:token, draftId, textInput: !json, signal: abort.signal, onProgress(p) {
+      const report = await importer(prepared, {...settings, policy:cuePlans.policyFor(plan.group),binding:plan.binding,selected,intent:cuePlans.intent,verifier, ownerToken:token, draftId, textInput: !json, signal: abort.signal, onProgress(p) {
         clearCurrent = p.clearLog;
         if(cuePlans.level()!=='Off')showLog(p.log, p.runId);
         runProgress(el('import-progress'), el('import-percent'), p.summary.processed, p.summary.requested);
         highlight(source, spans[p.activeIndex - 1]);
         el('import-status').textContent = p.phase + ' · ' + p.summary.verified + '/' +
-          (p.summary.requested - p.summary.duplicateInputs) + ' verified · ' + p.summary.submitted + ' submitted';
+          (p.summary.requested - p.summary.duplicateInputs) + ' verified · ' + p.summary.submitted + ' submitted' +
+          (p.summary.firstSongFallbacks ? ' · ' + p.summary.firstSongFallbacks + ' first-song picks' : '');
       }});
       if(report.url)cuePlans.reconcile(report.url,(report.rows||report.songs||[]).filter(r=>r.verified));
       cuePlans.note(report.error?'Error':'Info','Import finished',{matched:report.summary?.verified});

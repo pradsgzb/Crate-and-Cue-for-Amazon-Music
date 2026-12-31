@@ -62,15 +62,20 @@ const cuePlans = (() => {
       provider: cuePlayer.id,
       market: cuePlayer.id === 'amazon' ? location.hostname.split('.').at(-1) : '',
       strict: group.matching === 'strict',
+      amazonFirst: group.amazonFirst !== false,
     };
+  }
+  function requiredId(song, policy) {
+    return song.chosenId || (song.provider === policy.provider &&
+      (policy.provider !== 'amazon' || song.market === policy.market) && song.trackId);
+  }
+  function useAmazonOrder(song, policy) {
+    return policy?.provider === 'amazon' && !policy.strict && policy.amazonFirst !== false &&
+      !song.isrc && !requiredId(song, policy);
   }
   function choose(song, records, policy) {
     const ranked = cueMatch.rank(song, records, policy);
-    const required =
-      song.chosenId ||
-      (song.provider === policy.provider &&
-        (policy.provider !== 'amazon' || song.market === policy.market) &&
-        song.trackId);
+    const required = requiredId(song, policy);
     if (required) {
       const found = records.find(
         (r) =>
@@ -87,6 +92,15 @@ const cuePlans = (() => {
       if (exact.length === 1) {
         ranked.record = exact[0].record;
         ranked.reason = 'Unique title explicitly approved';
+      }
+    }
+    // Rank is stable in display order. Several releases can have the same
+    // perfect title and credits but different Amazon recording IDs.
+    if (!ranked.record && useAmazonOrder(song, policy)) {
+      const best = ranked.candidates.find(c => c.auto && c.score === ranked.score);
+      if (best) {
+        ranked.record = best.record;
+        ranked.reason = 'First highest-scoring Amazon match';
       }
     }
     if (level() === 'Trace')
@@ -260,6 +274,9 @@ const cuePlans = (() => {
       (plan.binding.missing
         ? 'Create a ' + plan.group.target.newVisibility + ' playlist.'
         : 'Preserve all existing tracks and visibility.') +
+      (selected.some(r => useAmazonOrder(r.song, policyFor(plan.group)))
+        ? ' If no match qualifies, the first Amazon song will be used even if its title or artist differs.' : '') +
+      (selected.some(r => r.firstSong) ? ' Includes first-song choices shown in the review.' : '') +
       ' Selected song details may be sent to this service.'
     );
   }
@@ -272,6 +289,7 @@ const cuePlans = (() => {
     intent,
     reconcile,
     policyFor,
+    useAmazonOrder,
     choose,
     recheck,
     input,

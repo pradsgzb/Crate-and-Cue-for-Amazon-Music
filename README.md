@@ -1,15 +1,15 @@
 # Crate & Cue — Album Finder & Playlist Builder
 
-**Version 2.0.3 · Playlist Studio**
+**Version 2.0.4 · Playlist Studio**
 
 Build a playlist from text or a spreadsheet, compare it with a saved playlist, or copy tracks across services. The extension checks what is already saved before it searches for anything.
 
 ## Install or upgrade
 
 1. Copy any important results, logs and queues before reloading. Keep a backup of the existing extension folder. Uninstalling can remove saved history. Reloading clears Chrome session data.
-2. Extract the **2.0.2 → 2.0.3** changes ZIP into your existing 2.0.2 folder containing `manifest.json`. Preserve the folders and replace matching files. Apply earlier changes in order if you have an older version.
+2. Extract the **2.0.3 → 2.0.4** changes ZIP into your existing 2.0.3 folder containing `manifest.json`. Preserve the folders and replace matching files. Apply earlier changes in order if you have an older version.
 3. For an existing unpacked installation, replace its files in the same folder and click **Reload** on its card in `chrome://extensions/`. For a new installation, enable **Developer mode**, click **Load unpacked** and select the folder containing `manifest.json`. Disable other copies.
-4. Verify version **2.0.3**. This update adds no permissions. Refresh every open player tab. Open the extension on the English desktop web player with **Alt+Shift+M**.
+4. Verify version **2.0.4**. This update adds no permissions. Refresh every open player tab. Open the extension on the English desktop web player with **Alt+Shift+M**.
 5. Choose **Playlist creator** or **Studio**. On a playlist page, **Page Export** may open first.
 
 The original YouTube Music creator defaults to **Public**. Studio defaults to **Private**. Select **Private** if you want a private test playlist. Native UI changes, alternate languages and account-specific layouts can affect recognition. The native workflows use the signed-in web player without separate API keys or OAuth setup.
@@ -71,7 +71,7 @@ City Rain, Mira Rao
 
 ### Matching, controls and diagnostics
 
-Matching uses recording IDs within a service and market, ISRC where supplied, normalized Unicode titles, full artist names, edition, duration, album and year. Scores give title 50, artist 30, version 8, duration 5, album 4 and year 3 points, normalized for supplied fields. Balanced mode requires 94 points out of 100, at least 90% evidence coverage, a lead of 8 points and corroboration for approximate titles. Strict mode requires exact supplied evidence or a verified identifier. Missing requested years, competing recordings and conflicting versions can require manual review.
+Matching uses recording IDs within a service and market, ISRC where supplied, normalized Unicode titles, full artist names, edition, duration, album and year. Scores give title 50, artist 30, version 8, duration 5, album 4 and year 3 points, normalized for supplied fields. Balanced mode normally requires 94 points out of 100, at least 90% evidence coverage, a lead of 8 points and corroboration for approximate titles. Amazon Music can break close scores by display order and fall back to the first song as described below. Strict mode requires exact supplied evidence or a verified identifier. Missing requested years, competing recordings and conflicting versions can require manual review.
 
 **Pause** takes effect between tracks. **Stop** cancels further work. A save already sent can still complete. If a tab was closed or an attempt was interrupted, restore the batch or open a saved plan, check the destination and review unresolved saves. **Prepare unresolved** keeps unfinished rows for another check. Confirm the destination before retrying. For ordinary group errors, choose whether to continue independent groups. A login, lost tab or unexpected navigation can stop the run.
 
@@ -132,9 +132,16 @@ For troubleshooting, enable **View → Import log**. The `playlistScans` entry i
 
 After approval, Crate & Cue expands the player’s search control if needed, activates the textbox and checks that the query stayed in the current field. It can return focus from its verification tab to the original search tab. Keep both tabs open. If the search stays idle, it retries once using Enter. The playlist picker uses a separate filter and selects the matching playlist by name.
 
-A result row means Amazon returned a candidate. Crate & Cue compares the song and artist text and checks the recording ID before opening the menu. When several recordings are plausible, choose **Review recordings** in Playlist creator. Studio checks the same destination again. Expand **Match evidence** to compare album, duration, ID and score where available. Select **Choose this recording**, then **Approve & save**. The review button applies to this run. To repeat a lookup later, use **Find recordings** in Studio.
+**Amazon Music selection order** applies to approved searches in Playlist creator and Studio’s Balanced mode.
 
-Use **View → Import log** to check the result. A lookup can show why candidates were rejected, up to three sample results and the score difference between the top two choices. A submission means the extension sent an add action. Only a recording found on the saved playlist counts toward `verifiedAfterSubmit`. If that total is lower than `submitted`, check the playlist before retrying. When nothing was submitted, the initial matches remain in the report.
+1. Compare the returned songs using recording IDs, normalized titles and artist credits. A guest in the title can match a featured artist on Amazon’s artist line. A clear match wins even if it appears lower in the list.
+2. When several candidates qualify at the highest score, choose the first one in Amazon’s result order. For example, three releases of a song with the same title and artist can have different recording IDs.
+3. If no candidate qualifies, choose the first song in the current **Songs** section. A song from **Top Results** can be used when there is no Songs section. This can add a different title, artist or version. Empty or stale results do not trigger a save. Explicit recording choices, same-market track IDs and ISRC requests keep their identity checks.
+4. Check that the recording ID is absent from the destination, open the selected row’s menu and verify the submitted ID against the saved playlist.
+
+The first-song option is checked by default for each comparison. Clear it on the review screen to send uncertain results to review. Studio’s **Strict** mode also disables the fallback. With the option off, **Review recordings** opens available alternatives in Studio. Compare **Match evidence**, select **Choose this recording**, then **Approve & save**. To preview the actual selections before saving, use **Studio → Find recordings**.
+
+In **View → Import log**, `firstSongPicks` lists the requested text, actual title, artist, recording ID and verification status of each fallback. A first-place match on equal scores is logged separately as a match. A submission means the extension sent an add action. Only a recording found on the saved playlist counts toward `verifiedAfterSubmit`. Check the destination before retrying unverified submissions.
 
 ### How YouTube Music creates a playlist
 
@@ -214,12 +221,13 @@ python tests/album-edition-fallback-smoke.py
 python tests/studio-smoke.py
 python tests/amazon-scan-smoke.py
 python tests/amazon-matching-smoke.py
+python tests/amazon-search-order-smoke.py
 python tests/transfer-smoke.py
 # Optional 51-song test on a simulated web player, using a POSIX shell
 CUE_SEARCH_CASES=batch CUE_SYNTHETIC_ROWS=51 python tests/youtube-search-smoke.py
-python scripts/package.py --output dist/Crate-and-Cue-2.0.3-Extension.zip
+python scripts/package.py --output dist/Crate-and-Cue-2.0.4-Extension.zip
 ```
 
-The Python browser tests need Playwright. Set `CHROMIUM_PATH` to the Chromium executable for all suites. The tests use manifest-ordered code, synthetic pages, intercepted navigation and simulated Chrome storage. They exercise real document changes and popup tabs without sending account requests. The chooser test runs with fictional examples. To replay local HTML, pass the chooser fragment and then a one-track playlist fragment with suggestions as the two file arguments. Native menu handlers and playlist persistence are simulated. The Library test optionally accepts local drawer, section header and contents fragments in that order. The search test can also read a local import log followed by Home, Library, playlist and chooser HTML captures. This optional replay uses lxml and simulates search results and saves. For a retry simulation, supply the original all-unverified input log, set `CUE_REPLAY_LOG` to the subsequent import log and use `CUE_SEARCH_CASES=retry`. This seeds verified memberships and simulates blocked menus and mismatched artists. Account captures stay outside the archive. No live signed-in account or Chrome Web Store deployment was tested for this release.
+The Python browser tests need Playwright. The Amazon search order test uses fictional songs by default. To replay the Dj Waley Babu example, install lxml and set CUE_AMAZON_HTML to a saved copy of that search page. The test uses the captured Songs section with simulated menu actions, saves and verification. Set `CHROMIUM_PATH` to the Chromium executable for all suites. The tests use manifest-ordered code, synthetic pages, intercepted navigation and simulated Chrome storage. They exercise real document changes and popup tabs without sending account requests. The chooser test runs with fictional examples. To replay local HTML, pass the chooser fragment and then a one-track playlist fragment with suggestions as the two file arguments. Native menu handlers and playlist persistence are simulated. The Library test optionally accepts local drawer, section header and contents fragments in that order. The search test can also read a local import log followed by Home, Library, playlist and chooser HTML captures. This optional replay uses lxml and simulates search results and saves. For a retry simulation, supply the original all-unverified input log, set `CUE_REPLAY_LOG` to the subsequent import log and use `CUE_SEARCH_CASES=retry`. This seeds verified memberships and simulates blocked menus and mismatched artists. Account captures stay outside the archive. No live signed-in account or Chrome Web Store deployment was tested for this release.
 
 See `ARCHITECTURE.md` for development boundaries, optional publisher integrations and the guided-only packaging profile. Review store disclosures separately before distributing an automated build.

@@ -13,7 +13,8 @@ function createPlaylistDiagnostics({report, rows, name, onProgress, draftId, ses
     for (const s of rows) byStatus[s.status] = (byStatus[s.status] || 0) + 1;
     return {
       requested: rows.length, processed: rows.filter(s => s.index !== activeIndex && s.status !== 'not processed').length, verified, duplicateInputs: duplicates, unresolved: rows.length - duplicates - verified,
-      submitted: rows.filter(s => s.submitted).length, verifiedAfterSubmit: rows.filter(s => s.verified && s.submitted && s.status !== 'skipped duplicate').length, byStatus
+      submitted: rows.filter(s => s.submitted).length, verifiedAfterSubmit: rows.filter(s => s.verified && s.submitted && s.status !== 'skipped duplicate').length,
+      firstSongFallbacks: rows.filter(s => s.selected?.fallback).length, byStatus
     };
   }
   function text(compact = false) {
@@ -22,6 +23,10 @@ function createPlaylistDiagnostics({report, rows, name, onProgress, draftId, ses
       plannedSearches: report.missingSongs?.length, playlistScans: compact ? undefined : report.playlistScans, scanWarning: report.scanWarning,
       visibilityChecks: compact ? undefined : report.visibilityChecks, destinationChecks: compact ? undefined : report.destinationChecks,
       queuedSongs: compact ? undefined : report.missingSongs?.map(s => s.songName),
+      firstSongPicks: compact ? undefined : rows.filter(r => r.selected?.fallback).map(r => ({
+        index: r.index, requested: playlistInput.label(r), title: r.selected.title, artist: r.selected.artist,
+        track: r.track, submitted: r.submitted, verified: r.verified
+      })),
       stillUnverified: report.failures, failureReportVersion: 1, draftId, error: report.error
     })];
     const history = lines.concat(compact ? ['The detailed log exceeded tab storage. The final results are saved below.'] : events);

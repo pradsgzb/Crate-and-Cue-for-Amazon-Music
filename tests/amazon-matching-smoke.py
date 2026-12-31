@@ -68,7 +68,8 @@ function card(p,n,s,layout) {
  };
 }
 document.getElementById('count').textContent=saved().length+' songs';
-for(const n of saved()) if(songs.length)card(main,n,songs[n]||songs[1],'list');
+const alternative={songName:'Other song',artistName:'Another performer'};
+for(const n of saved()) if(songs.length)card(main,n,n===9001?alternative:songs[n]||songs[1],'list');
 input.onclick=()=>input.ready=true;
 input.onkeydown=e=>{
  if(e.key!=='Enter'||!input.ready)return;
@@ -77,15 +78,25 @@ input.onkeydown=e=>{
  if(n<=0)throw Error('Unexpected search');
  history.replaceState(null,'','/search/'+encodeURIComponent(input.value));
  main.replaceChildren();
- add(main,'h1',{},'Search results for “'+input.value+'”');
+ add(main,'h1',{},'Search results for “'+(mode==='stale'?'Previous search':input.value)+'”');
+ const album=add(main,'section',{'data-testid':'SearchResultsWidget_Album'});
+ card(album,9050,songs[n],'classic');
+ const podcast=add(main,'section',{'data-testid':'SearchResultsWidget_PodcastEpisode'});
+ card(podcast,9051,songs[n],'classic');
+ if(mode==='empty'){
+   add(main,'p',{},'No results');
+   return;
+ }
+ const top=add(main,'section',{'data-testid':'SearchResultsWidget_TopResults'});
+ card(top,9052,{...alternative,songName:'Top result'},'classic');
  const p=add(main,'section',{'data-testid':'SearchResultsWidget_Track'});
  const s=songs[n];
- card(p,9001,{...s,artistName:'Another performer'},'classic');
+ card(p,9001,['save','reject','tie'].includes(mode)?{...s,artistName:'Another performer'}:alternative,'classic');
  card(p,9002,{...s,songName:s.songName+' (Live)'},'classic');
  // A stale menu on a recycled row must never associate another ID with the title.
  card(p,9003,s,'classic');
  add(p.lastElementChild,'span',{'data-testid':'Track_ContextMenu',id:id(9999)});
- if(mode!=='reject')card(p,n,s,['accessible','classic','list'][n%3]);
+ if(['save','lost','tie','stale'].includes(mode))card(p,n,s,['accessible','classic','list'][n%3]);
  if(mode==='tie')card(p,9004,s,'list');
 };
 </script>"""
@@ -98,6 +109,7 @@ def exercise(browser, mode, songs):
     page = ctx.new_page()
     page.goto(URL)
     page.evaluate('([songs,mode])=>{localStorage.songs=JSON.stringify(songs);localStorage.mode=mode}',[songs,mode])
+    if mode=='existing': page.evaluate("localStorage.saved='[0,9001]'")
     page.reload()
     # Synthetic player responses are synchronous. Shorten the importer's settling timers only.
     page.evaluate("""()=>{
@@ -106,6 +118,32 @@ def exercise(browser, mode, songs):
       window.setTimeout=(f,ms,...args)=>timer(f,Math.max(5,ms/6),...args);
     }""")
     assert page.evaluate(BOOT,[worker,SOURCE])['open']
+    if mode in ('strict','pinned','preview'):
+        page.evaluate("""([song,mode])=>{
+          $('studio-tab').click();
+          if(mode==='pinned')Object.assign(song,{trackId:'B000009998',provider:'amazon',market:'in'});
+          fill('st-text',JSON.stringify([{name:'Test list',target:{playlistUrl:location.href},
+            matching:mode==='strict'?'strict':'balanced',songs:[song]}]));
+          $('st-add').click();
+        }""",[songs[1],mode])
+        page.wait_for_function("!$('st-check').disabled")
+        page.evaluate("$('st-check').click()")
+        page.wait_for_function("!$('st-check').disabled && !$('st-resolve').hidden",timeout=12000)
+        assert not page.evaluate('localStorage.searches || localStorage.opened')
+        page.evaluate("$('st-resolve').click()")
+        page.wait_for_function("!$('st-check').disabled",timeout=15000)
+        assert not page.evaluate('localStorage.opened')
+        if mode=='preview':
+            assert page.evaluate("!$('st-run').hidden && $('st-results').textContent.includes('First song fallback · Other song')")
+            page.evaluate("$('st-run').click()")
+            page.wait_for_function("!$('st-check').disabled",timeout=15000)
+            assert page.evaluate("localStorage.opened==='[9001]' && $('st-results').textContent.includes('Verified added')")
+        else:
+            assert page.evaluate("$('st-run').hidden && !$('st-results').querySelector('.amazon-first-song')")
+        assert not errors,errors
+        print('PASS Amazon Studio',mode,flush=True)
+        ctx.close()
+        return
     page.evaluate("""songs=>{
       $('playlists-tab').click();
       fill('playlist-json',JSON.stringify({albumName:'Test list',songs:[...songs,songs[1]]}));
@@ -113,18 +151,32 @@ def exercise(browser, mode, songs):
     }""",songs)
     page.wait_for_function("!!$('approve-missing') || !$('import').disabled")
     assert page.evaluate("!!$('approve-missing') && !$('approve-missing').disabled && !localStorage.searches && !localStorage.opened"),page.evaluate("$('import-log').value")[:550]
+    assert page.evaluate("$('destination-review').querySelector('.amazon-first-song').checked")
+    if mode in ('reject','tie'):
+        page.evaluate("$('destination-review').querySelector('.amazon-first-song').click()")
     page.evaluate("$('approve-missing').click()")
     page.wait_for_function("!$('import').disabled",timeout=180000)
     log = page.evaluate("$('import-log').value")
     data = json.loads(log.splitlines()[1])
     opened = lambda: page.evaluate("JSON.parse(localStorage.opened||'[]')")
     assert not errors,errors
-    assert data['duplicateInputs']==1 and data['playlistScans'][0]['observed']==1,log[:550]
+    assert data['duplicateInputs']==1 and data['playlistScans'][0]['observed']==(2 if mode=='existing' else 1),log[:550]
     if mode=='save':
         assert data['submitted']==data['verifiedAfterSubmit']==len(songs)-1,log[:1350]
         assert data['verified']==len(songs) and data['complete'],log[:800]
         assert opened()==list(range(1,len(songs)))
         assert page.evaluate("Number(localStorage.searches)")==len(songs)-1
+        assert data['firstSongFallbacks']==0
+    elif mode in ('fallback','existing'):
+        assert data['firstSongFallbacks']==1 and data['firstSongPicks'][0]['track']=='B000009001'
+        assert data['firstSongPicks'][0]['title']=='Other song' and 'First song fallback' in log
+        assert page.evaluate("Number(localStorage.searches)===1 && prompts.at(-1).includes('first Amazon song')")
+        assert data['verified']==2 and data['complete'],log[:700]
+        assert opened()==([9001] if mode=='fallback' else [])
+        assert data['verifiedAfterSubmit']==data['submitted']==(1 if mode=='fallback' else 0)
+    elif mode in ('stale','empty'):
+        assert not opened() and not data['submitted'] and not data['firstSongFallbacks']
+        assert ('no fresh results' in log if mode=='stale' else 'no song result' in log)
     elif mode=='lost':
         assert data['submitted']==1 and data['verifiedAfterSubmit']==0 and not data['complete']
         assert opened()==[1]
@@ -159,6 +211,6 @@ with sync_playwright() as pw:
              {'songName':'Across the Bridge','artistName':'Another guest'}]
     if os.environ.get('CUE_MATCH_INPUT'):
         songs = songs[:1]+json.loads(Path(os.environ['CUE_MATCH_INPUT']).read_text(encoding='utf-8'))
-    for case in os.environ.get('CUE_MATCH_CASES','save reject tie lost').split():
+    for case in os.environ.get('CUE_MATCH_CASES','save fallback existing reject tie lost stale empty strict pinned preview').split():
         exercise(browser,case,songs if case=='save' else songs[:2])
     browser.close()
