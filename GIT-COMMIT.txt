@@ -1,1 +1,1 @@
-feat(playlists): preview missing tracks and add batch imports and transfers
+fix: activate Amazon Music search and add a View menu

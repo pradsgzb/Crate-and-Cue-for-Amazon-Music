@@ -82,15 +82,47 @@ def test_amazon(browser,errors):
         <div role="grid"><div role="row" data-testid="Playlist_TrackRow">
         <a href="/tracks/B000000001" data-testid="Playlist_TrackTitle">Rain</a>
         <a href="/artists/B000000003">Asha Vale</a></div></div>
-        <input data-testid="SearchBox_TextInput" oninput="localStorage.searched=1"></main>""" + r"""<script>
+        <button data-testid="SearchBox_SearchIconButton">Search</button></main>""" + r"""<script>
  const id=location.pathname.endsWith('One')?'Morning':'Evening';
  const saved=()=>JSON.parse(localStorage.added||'[]');
  if(saved().includes(id)){
  document.querySelector('[role=grid]').insertAdjacentHTML('beforeend','<div role="row" data-testid="Playlist_TrackRow"><a href="/tracks/B000000002" data-testid="Playlist_TrackTitle">Tomorrow</a><a href="/artists/B000000003">Asha Vale</a></div>');
  document.querySelector('header div').textContent='2 songs';
  }
- document.querySelector('input').onkeydown=e=>{
- if(e.key!=='Enter')return;
+ // Collapsed header, click-to-edit replacement, then a controlled input.
+ const icon=document.querySelector('[data-testid=SearchBox_SearchIconButton]');
+ icon.onclick=()=>{
+   const box=document.createElement('input');
+   box.dataset.testid='SearchBox_TextInput';
+   box.readOnly=true;
+   icon.after(box);
+   if(window.opener) icon.remove();
+   box.onclick=()=>{
+     const input=box.cloneNode();
+     input.readOnly=false;
+     setTimeout(()=>box.replaceWith(input),20);
+     let active=false, query='';
+     input.onmousedown=()=>active=false;
+     input.onclick=()=>active=document.activeElement===input;
+     input.oninput=e=>{
+       localStorage.searched=1;
+       if(!active || !e.composed || document.activeElement!==input) localStorage.badInput=1;
+       else query=input.value;
+     };
+     input.onkeydown=e=>{if(e.key==='Enter')submit()};
+     icon.onclick=()=>{
+       if(!localStorage.ignoredIcon){localStorage.ignoredIcon=1;return}
+       localStorage.iconAccepted=1;
+       submit();
+     };
+     function submit(){
+       if(!active || !query || query!==input.value){localStorage.badSubmission=1;return}
+       active=false;
+       showResults();
+     }
+   };
+ };
+ function showResults(){
  localStorage.searchCount=String(Number(localStorage.searchCount||0)+1);
  const main=document.querySelector('main');
  main.querySelector('[role=grid]')?.remove();
@@ -104,6 +136,15 @@ def test_amazon(browser,errors):
  document.querySelector('[role=menu]').remove();
  document.body.insertAdjacentHTML('beforeend','<div data-testid="AddToPlaylistModal">'+['Morning','Evening'].map(title=>'<button><span data-testid="PlaylistItem_Title">'+title+'</span></button>').join('')+'</div>');
  const modal=document.querySelector('[data-testid=AddToPlaylistModal]');
+ if(localStorage.filterRequired){
+   modal.insertAdjacentHTML('afterbegin','<input type="search" placeholder="Search playlists">');
+   const filter=modal.querySelector('input');
+   const rows=[...modal.querySelectorAll('button')];
+   rows.forEach(b=>b.hidden=true);
+   filter.onclick=()=>filter.ready=document.activeElement===filter;
+   filter.oninput=()=>{if(filter.ready)rows.forEach(b=>b.hidden=b.textContent!==filter.value)};
+   filter.onkeydown=()=>localStorage.badSubmission=1;
+ }
  modal.querySelectorAll('button').forEach(b=>b.onclick=()=>{
  localStorage.added=JSON.stringify([...saved(),b.textContent]);modal.remove()
  });
@@ -125,14 +166,41 @@ def test_amazon(browser,errors):
     assert '2 already present' in msg and '2 missing' in msg and '2 duplicate' in msg,msg
     assert not p.evaluate('localStorage.wrote||localStorage.searched')
     print('PASS Amazon source capture and two destination scans without searches or visibility changes',flush=True)
+    msg=click(p,'resolve')
+    assert 'Lookup finished' in msg and p.evaluate('localStorage.searchCount')=='2',msg
+    assert not p.evaluate('localStorage.added||localStorage.badInput||localStorage.badSubmission')
+    print('PASS automatic activation of collapsed and replaced search inputs in the helper',flush=True)
     msg=click(p,'run')
     assert '2 verified added' in msg, (msg,p.evaluate("st('results').textContent")[:650])
     assert p.evaluate('JSON.parse(localStorage.added)')==['Morning','Evening']
     assert not p.evaluate('localStorage.wrong||localStorage.wrote')
-    assert p.evaluate('localStorage.searchCount')=='2'
+    assert p.evaluate('localStorage.ignoredIcon && localStorage.iconAccepted && !localStorage.badInput && !localStorage.badSubmission')
+    assert p.evaluate('localStorage.searchCount')=='4'
     msg=click(p,'check')
-    assert '4 already present' in msg and p.evaluate('localStorage.searchCount')=='2',msg
+    assert '4 already present' in msg and p.evaluate('localStorage.searchCount')=='4',msg
     print('PASS two Amazon saves, correct artist below wrong first hit, idempotent rerun',flush=True)
+
+    # The single-playlist creator uses a separate approval path. Leave logs
+    # hidden for the entire import, then open them and check the actual report.
+    p.evaluate("localStorage.removeItem('added'); localStorage.filterRequired=1")
+    p.reload()
+    assert p.evaluate(BOOT,[worker,content(host)])['open']
+    p.evaluate(r"""()=>{
+      $('playlists-tab').click();
+      fill('playlist-name','Morning');
+      fill('playlist-json','Rain, Asha Vale\nTomorrow, Asha Vale');
+      $('import').click();
+    }""")
+    p.wait_for_function("!!$('approve-missing') || !$('import').disabled",timeout=30000)
+    assert p.evaluate("!!$('approve-missing') && !$('approve-missing').disabled && localStorage.searchCount==='4'"),p.evaluate("$('import-message').textContent")
+    p.evaluate("$('approve-missing').click()")
+    p.wait_for_function("!$('import').disabled",timeout=48000)
+    assert p.evaluate("localStorage.searchCount==='5' && localStorage.added===JSON.stringify(['Morning'])"),p.evaluate("$('import-log').value")[:500]
+    assert not p.evaluate("localStorage.badSubmission")
+    assert p.evaluate("!$('import-log').getClientRects().length && !!$('import-status').getClientRects().length")
+    p.evaluate("panel.querySelector('.cue-appearance-trigger').click(); $('cue-show-import-log').click()")
+    assert p.evaluate("$('import-log').getClientRects().length && $('import-log').value.includes('Tomorrow')")
+    print('PASS creator approval, one missing-track search and a recoverable hidden import log',flush=True)
     ctx.close()
 
 with sync_playwright() as pw:

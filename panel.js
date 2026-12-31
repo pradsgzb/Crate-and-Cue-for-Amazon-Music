@@ -208,6 +208,7 @@ function createMusicPanel(features,source,{isPlaylist=()=>false}={}) {
       .field-heading > label { flex: 1; }
       .pane-grip { touch-action: none; user-select: none; padding: 0 2px; min-height: 24px; border: 0; background: transparent; color: var(--muted); cursor: grab; font-size: 17px; }
       .pane-moves button { min-height: 26px; font-size: 11px; }
+      :host(:not([data-pane-controls])) :is(.pane-grip,.pane-moves) { display: none !important; }
       .field-card[data-drop=before] { box-shadow: inset 0 3px var(--accent); }
       .field-card[data-drop=after] { box-shadow: inset 0 -3px var(--accent); }
       @container (min-width: 680px) {
@@ -312,6 +313,42 @@ function createMusicPanel(features,source,{isPlaylist=()=>false}={}) {
       select(views[next].id); views[next].tab.focus();
     };
   }
+  // Toggle visibility only. Keep the mounted controllers, logs and dock order
+  // intact, including updates received while a panel is hidden.
+  const viewOptions = document.createElement('fieldset');
+  viewOptions.className = 'cue-view-options';
+  const legend = document.createElement('legend');
+  legend.textContent = 'Show in workspace';
+  viewOptions.append(legend);
+  function viewOption(id, caption, selector, display) {
+    const target = shadow.querySelector(selector);
+    if (!target) return;
+    const key = pref + 'view.' + id;
+    const label = document.createElement('label');
+    const check = document.createElement('input');
+    check.type = 'checkbox';
+    check.id = 'cue-show-' + id;
+    check.checked = cuePrefs.getItem(key) === 'true';
+    const apply = () => {
+      if (display) display(check.checked);
+      else {
+        target.hidden = !check.checked;
+        if (target.localName === 'details') target.open = check.checked;
+      }
+    };
+    check.onchange = () => {
+      apply();
+      cuePrefs.setItem(key, check.checked);
+    };
+    label.append(check, caption);
+    viewOptions.append(label);
+    apply();
+  }
+  viewOption('import-log', 'Import log', '.playlist-log');
+  viewOption('album-log', 'Album search log', '.album-log');
+  viewOption('diagnostics', 'Studio runs & logs', '#st-diagnostics');
+  viewOption('tips', 'Playlist input tips', '#playlist-format');
+  viewOption('handles', 'Pane move controls', '.pane-grip', show => host.toggleAttribute('data-pane-controls', show));
   let lastRoute=location.href;
   const hasExport=views.some(v=>v.id==='export');
   const initial=cueSession.getItem(pref+'feature');
@@ -337,7 +374,7 @@ function createMusicPanel(features,source,{isPlaylist=()=>false}={}) {
     layout(restore);
     cueSession.setItem('panel.open', 'yes');
     if(wasClosed){
-      globalThis.CueAppearance?.attach(shadow,shadow.querySelector('nav'),{resizeFloating:layout.resizeFloating});
+      globalThis.CueAppearance?.attach(shadow,shadow.querySelector('nav'),{resizeFloating:layout.resizeFloating,viewOptions});
       for(const {controller} of views)controller?.onOpen?.();
       if(hasExport&&isPlaylist()&&!views.some(v=>v.controller?.isActive?.()))select('export');
     }

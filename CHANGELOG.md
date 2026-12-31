@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.1 · Amazon search and workspace controls · 2026-12-31
+
+- Activate Amazon Music search before entering a query, follow replaced textboxes and retry an idle lookup once. Activate the playlist filter without submitting a selection.
+- Use the title-bar View menu to show logs, input tips and pane move controls. Save these choices by site and keep the current progress and warnings visible.
+- Group theme and docking controls under View, improve header contrast and simplify the playlist form.
+
 ## 2.0.0 · Playlist Studio · 2026-12-31
 
 - Check destinations first. Existing songs and duplicates stay out of the search queue. Review uncertain recordings separately.

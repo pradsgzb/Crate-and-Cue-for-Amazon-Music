@@ -39,6 +39,15 @@ async function activePlaylist(origin) {
 
 async function handlePlaylist(msg, sender, origin) {
   const key = playlistKey(origin);
+  if (msg.op === 'focusSearch') {
+    const owner = (await chrome.storage.session.get(key))[key];
+    if (cueSources.detect(origin)?.id !== 'amazon' || !owner || owner.token !== msg.token ||
+        owner.documentId !== sender.documentId || owner.tabId !== sender.tab.id) return {};
+    // Only switch back from the helper opened by this run, never another user's tab.
+    const [active] = await chrome.tabs.query({windowId: sender.tab.windowId, active: true});
+    if (active?.openerTabId === owner.tabId) await chrome.tabs.update(owner.tabId, {active: true});
+    return {};
+  }
   if (msg.op === 'release') {
     const owner = (await chrome.storage.session.get(key))[key];
     if (owner?.token === msg.token && owner.documentId === sender.documentId && owner.tabId === sender.tab.id)

@@ -33,6 +33,7 @@ function load() {
   runInContext(worker, context);
   return {
     liveDocuments,
+    tabs: chrome.tabs,
     send(msg, doc = 'first', host = 'in') {
       return new Promise(resolve => receive(msg, {
         tab: {id: doc === 'first' ? 1 : 2}, documentId: doc, frameId: 0, url: host === 'youtube' ? 'https://music.youtube.com/' : 'https://music.amazon.' + host + '/'
@@ -40,6 +41,27 @@ function load() {
     }
   };
 }
+
+test('Amazon search can restore only the owner from its own helper', async () => {
+  const env = load();
+  const focused = [];
+  let active = {id: 3, openerTabId: 1};
+  env.tabs.query = async () => [active];
+  env.tabs.update = async (tab, options) => { if (options.active) focused.push(tab); };
+  const claim = {channel: 'playlist', op: 'claim', token: 'run'};
+  const focus = {...claim, op: 'focusSearch'};
+  await env.send(focus);
+  await env.send(claim);
+  await env.send({...focus, token: 'stale'});
+  await env.send(focus, 'second');
+  await env.send(claim, 'first', 'youtube');
+  await env.send(focus, 'first', 'youtube');
+  assert.deepEqual(focused, []);
+  await env.send(focus);
+  active = {id: 5, openerTabId: 4};
+  await env.send(focus);
+  assert.deepEqual(focused, [1]);
+});
 
 test('an active import excludes another import and an album run on the same marketplace', async () => {
   const env = load();

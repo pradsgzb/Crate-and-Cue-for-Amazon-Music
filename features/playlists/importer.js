@@ -2,7 +2,7 @@
 
 // Adapted from the supplied v4.7 desktop-player importer.
 // The view supplies the input and verification tab after an explicit user action.
-async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress, textInput = false, draftId, inspectOnly = false, resolveOnly = false,
+async function importAmazonMusicPlaylist(input, {verifier, ownerToken, signal, onProgress, textInput = false, draftId, inspectOnly = false, resolveOnly = false,
   privacy: visibility = 'private', binding, policy, boundary, intent, selected}) {
 
   if (!['private','public'].includes(visibility)) throw Error('Amazon Music supports Private or Public.');
@@ -323,8 +323,63 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress, t
   function pressEnter(field) {
     const w = field.ownerDocument.defaultView;
     for (const type of ['keydown', 'keyup']) field.dispatchEvent(new w.KeyboardEvent(type, {
-      key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true
+      key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, composed: true, cancelable: true
     }));
+  }
+
+  // Amazon can replace the collapsed input with a controlled, editable field
+  // on click. Use events from that field's window, including in the helper.
+  function activateSearch(field) {
+    const w = field.ownerDocument.defaultView;
+    for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) {
+      signal.throwIfAborted();
+      if (!field.isConnected) return;
+      const EventType = type.startsWith('pointer') ? w.PointerEvent : w.MouseEvent;
+      field.dispatchEvent(new EventType(type, {
+        bubbles: true, composed: true, cancelable: true, pointerType: 'mouse',
+        isPrimary: true, button: 0, buttons: type.endsWith('down') ? 1 : 0, view: w
+      }));
+      if (type === 'mousedown' && field.isConnected) field.focus({preventScroll: true});
+    }
+    if (field.isConnected) click(field);
+  }
+
+  async function submitSearch(locate, query, icon, retry = false) {
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const field = await wait(locate, 'the Amazon Music song search field', attempt ? 1800 : 10000);
+      activateSearch(field);
+      await sleep(80);
+      signal.throwIfAborted();
+      if (field !== locate() || field.readOnly) continue;
+      const doc = field.ownerDocument, w = doc.defaultView;
+      if (doc.activeElement !== field) field.focus({preventScroll: true});
+      if (doc.activeElement !== field || field !== locate()) continue;
+      const event = {bubbles: true, composed: true, inputType: 'insertText', data: query};
+      if (!field.dispatchEvent(new w.InputEvent('beforeinput', {...event, cancelable: true}))) continue;
+      if (field !== locate() || field.readOnly) continue;
+      Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype, 'value').set.call(field, query);
+      field.dispatchEvent(new w.InputEvent('input', event));
+      field.dispatchEvent(new w.Event('change', {bubbles: true, composed: true}));
+      // Wait out the player's render before submitting or using a detached field.
+      await sleep(100);
+      signal.throwIfAborted();
+      if (field !== locate() || field.value !== query || doc.activeElement !== field) continue;
+      const button = !retry && icon?.();
+      if (button) click(button);
+      else pressEnter(field);
+      if (retry) return;
+      return async () => {
+        const live = locate();
+        if (live?.value && live.value !== query) return;
+        if (!live) {
+          const opener = icon?.();
+          if (!opener) return;
+          click(opener);
+        }
+        await submitSearch(locate, query, null, true);
+      };
+    }
+    throw new Error('Amazon Music did not keep the search field active. Close any player dialogs and retry.');
   }
 
   function searchHeading(root) {
@@ -361,12 +416,14 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress, t
       let fresh = false;
       let sawLoading = false;
       const started = Date.now();
-      let stableSince = started;
       const trace = { source: inPlaylist ? 'playlist search' : 'catalog', mode, query };
       song.lookups.push(trace);
       let retryIfIdle = await issue();
+      const submitted = Date.now();
+      let stableSince = submitted;
       let state, found, ready, settled;
       do {
+        signal.throwIfAborted();
         state = read();
         if (previous.marker !== state.marker || previous.signature !== state.signature ||
           previous.empty !== state.empty || previous.busy !== state.busy || previous.heading !== state.heading) {
@@ -391,11 +448,12 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress, t
         ready = headingOK && !state.busy && (rowsChanged || sameQuery || sawLoading || (inPlaylist && found));
         settled = Date.now() - stableSince >= (found ? 650 : 1450);
         if (ready && settled && (found || state.candidates.length || state.empty || state.results)) break;
-        if (retryIfIdle && !state.busy && Date.now() - started > 2200) {
-          retryIfIdle();
+        if (retryIfIdle && !ready && !fresh && !state.busy && Date.now() - submitted > 2200) {
+          trace.idleRetry = true;
+          await retryIfIdle();
           retryIfIdle = null;
         }
-        if (Date.now() - started >= 12000) break;
+        if (Date.now() - submitted >= 12000) break;
         await sleep(180);
       } while (true);
       const readable = Boolean(ready && settled && (state.candidates.length || state.empty || state.results));
@@ -453,21 +511,31 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress, t
     return { found: null, readable };
   }
 
+  let requestedForeground = false;
   async function search(song, getDocument = () => document, expectedId = null) {
+    if (!requestedForeground && ownerToken && getDocument() === document && document.hidden &&
+        !verifier.closed && verifier.document.hasFocus()) {
+      requestedForeground = true;
+      // The verification tab can take focus just before the first search.
+      await chrome.runtime.sendMessage({channel: 'playlist', op: 'focusSearch', token: ownerToken})
+        .catch(() => {}); // Field activation still works in many background players.
+    }
+    const available = el => enabled(el) && !el.closest(dialogSelector + ',[inert],[aria-hidden="true"]');
+    const locate = () => {
+      const doc = getDocument();
+      const box = shown(doc, 'input[data-testid="SearchBox_TextInput"],[data-testid="SearchBox_TextInput"] input')
+        .find(available);
+      return box || shown(doc, 'header [role="search"] input,header input[type="search"],nav input[type="search"],' +
+        'header input[role="searchbox"],input[aria-label="Search Amazon Music" i],input[placeholder="Search Amazon Music" i]')
+        .find(el => available(el) && ['search', 'text'].includes(el.type));
+    };
+    const icon = () => shown(getDocument(), byId('SearchBox_SearchIconButton')).find(available);
     return findRecording(song, async query => {
-      const box = await wait(() => {
-        const doc = getDocument();
-        return shown(doc, byId('SearchBox_TextInput')).find(enabled) ||
-          shown(doc, 'header [role="search"] input,nav input[type="search"],input[aria-label="Search Amazon Music" i],input[placeholder="Search Amazon Music" i]')
-            .find(el => enabled(el) && !el.closest(dialogSelector));
-      }, 'the Amazon Music search box');
-      setInput(box, query);
-      const button = shown(getDocument(), byId('SearchBox_SearchIconButton'))[0];
-      if (enabled(button)) {
-        click(button);
-        return () => { if (box.isConnected && box.value === query) pressEnter(box); };
-      }
-      pressEnter(box);
+      const control = await wait(() => locate() || icon() ||
+        shown(getDocument(), 'header button[aria-label="Search" i],nav button[aria-label="Search" i]').find(available),
+        'the Amazon Music search box');
+      if (control.localName !== 'input') click(control);
+      return submitSearch(locate, query, icon);
     }, () => main(getDocument()), expectedId);
   }
 
@@ -689,16 +757,12 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress, t
     if (!browse) throw new Error('The existing playlist is outside Recents and its page has no recognized Add songs control. Add one requested track to it manually to bring it into Recents, then rerun.');
     click(browse);
     const getSurface = () => shown(d, '[role="dialog"]')[0] || main(d);
-    const field = await wait(() => {
-      const surface = getSurface();
-      return unique(shown(surface, 'input').filter(el => el.dataset.testid !== 'SearchBox_TextInput' &&
+    const locate = () => unique(shown(getSurface(), 'input').filter(el => enabled(el) &&
+        !el.closest(byId('SearchBox_TextInput') + ',[inert],[aria-hidden="true"]') &&
         /search|find (?:music|songs)/i.test([el.type, el.placeholder, el.getAttribute('aria-label')].join(' '))),
         'playlist song search fields');
-    }, 'the playlist’s own song search');
-    const result = await findRecording(song, query => {
-      setInput(field, query);
-      pressEnter(field);
-    }, getSurface, song.track, true);
+    await wait(locate, 'the playlist’s own song search');
+    const result = await findRecording(song, query => submitSearch(locate, query), getSurface, song.track, true);
     const candidate = result.found;
     if (!candidate) throw new Error('The playlist’s song search did not return the selected recording.');
     const add = named(candidate.row, buttonSelector, ['add', 'add song', 'add to playlist',
@@ -731,7 +795,11 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress, t
         const row = pickerRow(list);
         if (row) return row;
         const field = shown(list, 'input[type="search"],input[placeholder*="search" i]')[0];
-        if (field && field.value !== name) setInput(field, name);
+        // The picker filters as we type. Enter here could save the first row.
+        if (enabled(field) && field.value !== name) {
+          activateSearch(field);
+          if (field.isConnected && !field.readOnly) setInput(field, name);
+        }
         return null;
       }, 'the named playlist in the picker', 9000);
     } catch (error) {

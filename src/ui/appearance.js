@@ -28,7 +28,7 @@
   function palette(){return themes[theme][1] || themes[media.matches?'light':'dark'][1];}
   function applyPalette(c){
     const p=palette();names.forEach((n,i)=>c.scope.style.setProperty('--cue-theme-'+n,p[i]));
-    if(c.theme.value!==theme)c.theme.value=theme; c.summary.title='Appearance & layout · '+themes[theme][0];
+    if(c.theme.value!==theme)c.theme.value=theme; c.summary.title='View · '+themes[theme][0];
   }
   function setTheme(value){if(!Object.hasOwn(themes,value))return;revision++;theme=value;save(themeKey,theme);for(const c of contexts.values())applyPalette(c);}
   function modeOf(s){s=clean(s);if(/reset/.test(s))return '';if(/bottom/.test(s))return 'bottom';if(/left/.test(s))return 'left';if(/right/.test(s))return 'right';if(/float/.test(s))return 'float';return '';}
@@ -142,14 +142,14 @@
   [data-cue-appearance]{color-scheme:var(--cue-theme-scheme);color:var(--cue-theme-ink)!important;background:var(--cue-theme-bg)!important;--bg:var(--cue-theme-bg);--surface:var(--cue-theme-surface);--surface2:var(--cue-theme-surface2);--line:var(--cue-theme-line);--ink:var(--cue-theme-ink);--muted:var(--cue-theme-muted);--accent:var(--cue-theme-accent);--focus:var(--cue-theme-focus);--text:var(--cue-theme-ink);--border:var(--cue-theme-line);--panel-bg:var(--cue-theme-bg);--on:var(--cue-theme-on);min-width:0;scrollbar-color:var(--cue-theme-line) var(--cue-theme-bg)}
   [data-cue-appearance] :where(section,fieldset,article,[role=tabpanel],.pane,.card,.panel,.window,.workspace,.log,.logs,pre,table){background-color:var(--cue-theme-surface)!important;border-color:var(--cue-theme-line)!important;min-width:0}
   /* The native cards must use the selected palette, including in light mode. */
-  :host([data-player=youtube]) .shell[data-cue-appearance]{
+  :host([data-player]) .shell[data-cue-appearance]{
     --surface:var(--cue-theme-surface);--field:var(--cue-theme-surface2);--stroke:var(--cue-theme-line);
     --soft:color-mix(in srgb,var(--cue-theme-accent) 9%,var(--cue-theme-surface));
   }
-  :host([data-player=youtube]) [data-cue-appearance] .brandbar{background:linear-gradient(110deg,var(--soft),var(--cue-theme-bg))}
-  :host([data-player=youtube]) [data-cue-appearance] [role=tabpanel]{background-color:transparent!important}
-  :host([data-player=youtube]) [data-cue-appearance] .field-card{background:var(--cue-theme-surface);border-color:var(--cue-theme-line)}
-  :host([data-player=youtube]) [data-cue-appearance] .field-heading>label{color:var(--cue-theme-ink)!important}
+  :host([data-player]) [data-cue-appearance] .brandbar{background:linear-gradient(110deg,var(--soft),var(--cue-theme-bg))}
+  :host([data-player]) [data-cue-appearance] [role=tabpanel]{background-color:transparent!important}
+  :host([data-player]) [data-cue-appearance] .field-card{background:var(--cue-theme-surface);border-color:var(--cue-theme-line)}
+  :host([data-player]) [data-cue-appearance] .field-heading>label{color:var(--cue-theme-ink)!important}
   [data-cue-appearance] :where(h1,h2,h3,h4,h5,h6,legend,div,span,p,label,strong,small,th,td,summary,pre,code){color:var(--cue-theme-ink)!important}
   [data-cue-appearance] :where(label,small,.muted,.hint,.help,.caption,.subtitle){color:var(--cue-theme-muted)!important}
   [data-cue-appearance] :where(a){color:var(--cue-theme-accent)!important}
@@ -162,6 +162,18 @@
   [data-cue-appearance] :where(button:disabled,input:disabled,select:disabled){opacity:.55;cursor:not-allowed}
   [data-cue-appearance] :where(button,input,select,textarea,a,summary,[tabindex]):focus-visible{outline:2px solid var(--cue-theme-focus)!important;outline-offset:2px}
   [data-cue-appearance] :where(button,select){overflow-wrap:anywhere}
+  [data-cue-appearance] nav[role=tablist]{border-color:transparent;background:var(--cue-theme-surface2)}
+  [data-cue-appearance] nav [role=tab]{border-color:transparent!important;min-width:0;padding-inline:4px;letter-spacing:-.1px}
+  [data-cue-appearance] nav [role=tab][aria-selected=false]:hover{background:var(--cue-theme-surface)!important}
+  [data-cue-appearance] .field-heading .utility:not(:disabled){color:var(--cue-theme-accent)!important;border-color:transparent!important;background:transparent!important}
+  [data-cue-appearance] .field-heading .utility:hover:not(:disabled){text-decoration:underline}
+  @container (max-width:450px){
+    [data-cue-appearance] nav [role=tab]{font-size:11.5px;padding-inline:3px}
+  }
+  @container (max-width:400px){
+    [data-cue-appearance] nav [role=tab]{flex-basis:27%}
+    [data-cue-appearance] nav [role=tab]:nth-child(2){flex-basis:36%}
+  }
   [data-cue-appearance] :where(textarea,pre){max-width:100%;overflow:auto;box-sizing:border-box}
   [data-cue-dock-replaced]{display:none!important}
   .cue-shared-settings{box-sizing:border-box;display:inline-flex;align-items:center;gap:5px;flex:0 1 auto;min-width:0;max-width:100%;flex-wrap:wrap;font:12px/1.4 system-ui,sans-serif;cursor:default;vertical-align:middle}
@@ -172,7 +184,16 @@
   [data-cue-appearance] .cue-dock-group button[aria-pressed=true]{background:var(--cue-theme-accent)!important;color:var(--cue-theme-on)!important}
   [data-cue-appearance] .cue-dock-group button[aria-pressed=true] svg{color:var(--cue-theme-on)!important}
   [data-cue-appearance] .cue-shared-settings button:hover:not(:disabled){border-color:var(--cue-theme-accent)!important}
-  .cue-appearance-trigger svg{width:18px;height:18px;flex:none}
+  .cue-appearance-trigger svg{width:14px;height:14px;flex:none}
+  [data-cue-appearance] .cue-shared-settings .cue-appearance-trigger{padding:4px 9px;border-color:var(--cue-theme-line)!important}
+  [data-cue-appearance] .cue-appearance-trigger[aria-expanded=true] svg{transform:rotate(180deg)}
+  [data-cue-appearance] .cue-view-options{padding:0 0 9px;margin:0;min-width:0;border:0;border-bottom:1px solid var(--cue-theme-line);background:transparent!important}
+  .cue-view-options legend{padding:0 0 6px;font-size:13px;font-weight:700}
+  [data-cue-appearance] .cue-settings-controls label:has(input){min-height:30px;cursor:pointer;font-size:13px;font-weight:500;color:var(--cue-theme-ink)!important}
+  .cue-settings-controls input[type=checkbox]{width:16px;height:16px;margin:0;cursor:pointer}
+  .cue-settings-controls label:has(input):hover{background:var(--cue-theme-surface2);border-radius:5px}
+  .cue-position-row{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;font-weight:600}
+  .cue-settings-controls .cue-status:empty{display:none}
   .cue-settings-controls{box-sizing:border-box;position:fixed;inset:auto;margin:0;padding:14px;width:280px;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);overflow:auto;border:1px solid var(--cue-theme-line);border-radius:12px;background:var(--cue-theme-surface)!important;color:var(--cue-theme-ink)!important;box-shadow:0 12px 36px #0005;z-index:2147483647;font:13px/1.4 system-ui,sans-serif}
   .cue-settings-controls:not(:popover-open){display:none}
   .cue-settings-controls:popover-open{display:grid;gap:12px}
@@ -196,14 +217,35 @@
     const toolbar=document.createElement('div');toolbar.className='cue-shared-settings';toolbar.setAttribute('role','group');toolbar.setAttribute('aria-label','Window and appearance controls');
     const group=document.createElement('div');group.className='cue-dock-group';group.setAttribute('role','group');group.setAttribute('aria-label','Window position');const dockButtons=new Map();
     for(const [mode,name] of modes){const b=document.createElement('button');b.type='button';b.title=name;b.setAttribute('aria-label',name);b.setAttribute('aria-pressed','false');b.dataset.cueDock=mode;b.append(dockIcon(mode));group.append(b);dockButtons.set(mode,b);}
-    const summary=document.createElement('button');summary.type='button';summary.className='cue-appearance-trigger';summary.title='Appearance & layout';summary.setAttribute('aria-label','Appearance & layout');summary.setAttribute('aria-expanded','false');
-    summary.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M4.9 4.9l2.2 2.2m9.8 9.8 2.2 2.2M4.9 19.1l2.2-2.2m9.8-9.8 2.2-2.2"/></svg>';
-    const controls=document.createElement('div');controls.className='cue-settings-controls';controls.setAttribute('popover','auto');controls.setAttribute('aria-label','Appearance & layout');
+    const summary=document.createElement('button');
+    summary.type='button';
+    summary.className='cue-appearance-trigger';
+    summary.innerHTML='View<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg>';
+    summary.setAttribute('aria-expanded','false');
+    summary.setAttribute('aria-haspopup','dialog');
+    const controls=document.createElement('div');
+    controls.className='cue-settings-controls';
+    controls.id='cue-view-menu';
+    controls.setAttribute('popover','auto');
+    controls.setAttribute('role','dialog');
+    controls.setAttribute('aria-label','View options');
+    summary.setAttribute('aria-controls',controls.id);
+    summary.popoverTargetElement=controls;
     const label=(caption,el)=>{const l=document.createElement('label');l.append(document.createTextNode(caption),el);return l;};
     const themeSelect=document.createElement('select');for(const [k,[n]] of Object.entries(themes)){const o=document.createElement('option');o.value=k;o.textContent=n;themeSelect.append(o);}themeSelect.id='cue-shared-theme';
     const reserveCheck=document.createElement('input');reserveCheck.type='checkbox';reserveCheck.checked=reserve;reserveCheck.id='cue-reserve-space';const message=document.createElement('div');message.className='cue-status';message.setAttribute('role','status');
-    const heading=document.createElement('strong');heading.textContent='Appearance & layout';const reset=document.createElement('button');reset.type='button';reset.textContent='Reset window position';reset.hidden=true;
-    controls.append(heading,label('Theme',themeSelect),label('Reserve page space',reserveCheck),reset,message);toolbar.append(group,summary,controls);
+    const reset=document.createElement('button');
+    reset.type='button';
+    reset.textContent='Reset window position';
+    reset.hidden=true;
+    const position=document.createElement('div');
+    position.className='cue-position-row';
+    position.append('Position',group);
+    if(options.viewOptions?.querySelector('input'))controls.append(options.viewOptions);
+    const reserveLabel=document.createElement('label');
+    reserveLabel.append(reserveCheck,'Reserve page space');
+    controls.append(position,label('Theme',themeSelect),reserveLabel,reset,message);
+    toolbar.append(summary,controls);
     const native=nativePosition(root===document?scope:root);const header=scope.querySelector('header,[role=banner]');
     // Place beside the existing docking control; otherwise append to the recognized title bar. Fallback above tabs only when no header can be identified.
     const dockAnchor=nativeLabel(native)||native;
@@ -215,7 +257,7 @@
     for(const type of ['pointerdown','mousedown','touchstart','click','dblclick'])toolbar.addEventListener(type,e=>e.stopPropagation());
     for(const [mode,b] of dockButtons)b.addEventListener('click',()=>activate(c,mode));
     function positionPopup(){const b=summary.getBoundingClientRect(),width=Math.min(280,innerWidth-16);controls.style.left=Math.max(8,Math.min(innerWidth-width-8,b.right-width))+'px';const h=controls.getBoundingClientRect().height;controls.style.top=Math.max(8,Math.min(innerHeight-h-8,b.bottom+6))+'px';}
-    summary.addEventListener('click',()=>{if(controls.matches(':popover-open'))controls.hidePopover();else{controls.showPopover();positionPopup();}});
+    controls.addEventListener('beforetoggle',e=>{if(e.newState==='open')requestAnimationFrame(positionPopup);});
     controls.addEventListener('toggle',()=>{const open=controls.matches(':popover-open');summary.setAttribute('aria-expanded',String(open));if(open)positionPopup();});
     c.onResize=()=>{if(controls.matches(':popover-open'))positionPopup();if(!c.resizeFloating&&c.resizeTarget&&shown(c.resizeTarget)){const r=c.resizeTarget.getBoundingClientRect();if(r.left<0||r.top<0||r.right>innerWidth||r.bottom>innerHeight)writeRect(c.resizeTarget,bounds(r));}};window.addEventListener('resize',c.onResize);
     reset.addEventListener('click',()=>{const n=nativePosition(root===document?scope:root),o=n&&[...n.options].find(o=>/reset/i.test(o.textContent));if(o){n.value=o.value;n.dispatchEvent(new Event('change',{bubbles:true,composed:true}));sync(c);}});

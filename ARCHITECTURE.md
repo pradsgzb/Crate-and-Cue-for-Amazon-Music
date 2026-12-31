@@ -1,6 +1,10 @@
-# Crate & Cue 2.0.0
+# Crate & Cue 2.0.1
 
 ## Native composition and boundaries
+
+The View menu applies per-origin preferences through `cuePrefs`. The controller keeps cards mounted while hidden, preserving in-progress reports. The generated appearance runtime comes from `src/ui/appearance.js`.
+
+When the Amazon verifier has focus and the original search document is hidden, the importer may request `focusSearch`. The worker checks the active playlist lease, token, document, tab, provider and active tab’s opener before selecting the original tab. No extra permissions are needed.
 
 `app.js` is the native composition root. It selects feature descriptors using provider capabilities, and `panel.js` mounts them directly inside the closed shadow root. `src/` contains the shared metadata/action adapter registry, scanning/export, batch and appearance modules. `build-release.cjs` generates the four runtime bundles loaded before `app.js`. No installer or DOM-discovery integration is used. Existing Amazon action modules remain compatibility implementations. See the current `README.md` for the supported capabilities and clean installation.
 

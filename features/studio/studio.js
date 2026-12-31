@@ -787,6 +787,7 @@ const cueStudio = (() => {
         $('progress').value = 0;
         const context = {
           verifier,
+          ownerToken: run,
           signal: abort.signal,
           boundary,
           intent: P.intent,

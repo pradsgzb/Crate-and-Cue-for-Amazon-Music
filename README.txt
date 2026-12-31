@@ -1,4 +1,4 @@
-ARCHIVED REFERENCE FOR VERSION 1.0 ONLY. See README.md for the current 2.0.0 installation and workflows.
+ARCHIVED REFERENCE FOR VERSION 1.0 ONLY. See README.md for the current installation and workflows.
 
 Crate & Cue 1.0.0
 =================

@@ -1,4 +1,4 @@
-# Crate & Cue 2.0.0 · Publication checklist
+# Crate & Cue 2.0.1 · Publication checklist
 
 This draft covers the default native build. Use the installable ZIP from the packaging script. The changes-only overlay depends on the original source tree. Guided and connected builds need their own listing and disclosures.
 

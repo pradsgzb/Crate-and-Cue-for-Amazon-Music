@@ -1,15 +1,15 @@
 # Crate & Cue — Album Finder & Playlist Builder
 
-**Version 2.0.0 · Playlist Studio**
+**Version 2.0.1 · Playlist Studio**
 
 Build a playlist from text or a spreadsheet, compare it with a saved playlist, or copy tracks across services. The extension checks what is already saved before it searches for anything.
 
 ## Install or upgrade
 
 1. Copy any important results, logs and queues before reloading. Keep a backup of the existing extension folder. Uninstalling can remove saved history. Reloading clears Chrome session data.
-2. For the **1.2.4 → 2.0.0 patch**, extract the ZIP into the existing extension folder containing `manifest.json`. Preserve the folders and replace matching files. The patch depends on the other 1.2.4 files.
+2. Extract the **2.0.0 → 2.0.1** changes ZIP into your existing 2.0.0 folder containing `manifest.json`. Preserve the folders and replace matching files. If you are still on 1.2.4, apply the 2.0.0 update first.
 3. For an existing unpacked installation, replace its files in the same folder and click **Reload** on its card in `chrome://extensions/`. For a new installation, enable **Developer mode**, click **Load unpacked** and select the folder containing `manifest.json`. Disable other copies.
-4. Verify version **2.0.0**. Review the new `scripting` permission for the on-demand page reader. Refresh every open player tab. Open the extension on the English desktop web player with **Alt+Shift+M**.
+4. Verify version **2.0.1**. This update adds no permissions. Refresh every open player tab. Open the extension on the English desktop web player with **Alt+Shift+M**.
 5. Choose **Playlist creator** or **Studio**. On a playlist page, **Page Export** may open first.
 
 The original YouTube Music creator defaults to **Public**. Studio defaults to **Private**. Select **Private** if you want a private test playlist. Native UI changes, alternate languages and account-specific layouts can affect recognition. The native workflows use the signed-in web player without separate API keys or OAuth setup.
@@ -75,7 +75,7 @@ Matching uses recording IDs within a service and market, ISRC where supplied, no
 
 **Pause** takes effect between tracks. **Stop** cancels further work. A save already sent can still complete. If a tab was closed or an attempt was interrupted, restore the batch or open a saved plan, check the destination and review unresolved saves. **Prepare unresolved** keeps unfinished rows for another check. Confirm the destination before retrying. For ordinary group errors, choose whether to continue independent groups. A login, lost tab or unexpected navigation can stop the run.
 
-**Runs & logs** provides Off, Error, Warn, Info, Debug and Trace. Use **Test page readers** to inspect selector counts, **Refresh** to view events and **Export diagnostics** to download the most recent 400 structured events without titles or account links. Diagnostic levels apply to the Studio event stream. Off also suppresses new detailed playlist logs. Creator logs, backups and result exports may contain titles, artists, IDs and playlist links. Inspect those files before sharing.
+Turn on **View → Studio runs & logs** and open **Studio**. The **Diagnostic detail** selector provides Off, Error, Warn, Info, Debug and Trace. Use **Test page readers** to inspect selector counts, **Refresh** to view events and **Export diagnostics** to download the most recent 400 structured events without titles or account links. Diagnostic levels apply to the Studio event stream. Off also suppresses new detailed playlist logs. Creator logs, backups and result exports may contain titles, artists, IDs and playlist links. Inspect those files before sharing.
 
 **Permissions and local files.** The new `scripting` permission works with the existing `activeTab` access when you invoke the generic reader. The manifest adds no new host origins. Workbook data is processed by the packaged SheetJS Community Edition 0.20.3 distribution from `@e965/xlsx`. License details are in `vendor/LICENSE`. Draft handoffs are scoped to the destination tab and origin and expire after 30 minutes if unopened. The selected player receives search terms and approved account actions. No external matching service is required.
 
@@ -95,7 +95,7 @@ Grouped lists such as `Doctor (1941), Basant (1942)` and JSON arrays of objects 
 
 - Searches try the original query and bounded alternatives. The original title, credit and year still govern the decision. Explicit singles are excluded. Recognized soundtrack, deluxe, remastered and anniversary editions can match. An explicitly listed original release year can establish a reissue's year.
 - **Pause** and **Resume** preserve the active row. Keep the tab open while the collector navigates. Pause before using that tab for unrelated browsing.
-- **Matched album URLs** supports labeled output and unique URLs only. **Detailed log** shows attempted searches, editions, URLs and decisions.
+- **Matched album URLs** supports labeled output and unique URLs only. Enable **View → Album search log** for attempted searches, editions, URLs and decisions.
 - **View saved results** reopens the last saved list on this service. **Skip previously processed albums** reuses completed outcomes, including previous failures. Disable it for fresh lookups.
 - **Failed albums** separates errors, missing matches and items needing review. **Retry listed** rechecks just the selected outcomes after a run finishes.
 - **Guided mode** on YouTube Music keeps the older manual searches, scans, URL copying and JSON reports available. The automatic collector and guided queue keep separate drafts.
@@ -103,7 +103,7 @@ Grouped lists such as `Doctor (1941), Basant (1942)` and JSON arrays of objects 
 ## Playlist creator
 
 1. Sign into the intended account. For an existing destination, opening that playlist first is the clearest way to identify it. Choose **Playlist creator**.
-2. Enter the destination in **Album / playlist name**, or select **First row contains the playlist name**. Paste songs and expand **Preview** to check the destination, count and credits. For the example below, select the first-row option.
+2. Enter the destination in **Playlist name**, or select **First row contains the playlist name**. Paste songs and expand **Preview** to check the destination, count and credits. For the example below, select the first-row option.
 
 ```text
 Sunday Kitchen Radio
@@ -115,8 +115,12 @@ Happy
 ```
 
 3. Choose the visibility for a new playlist. Click **Check playlist** and allow the helper tab. It closes after reading. Review the results in the original tab. Approve selected tracks to start the search and save operation in a new helper. Keep both tabs open while it runs.
-4. Watch the highlighted input and **Import log**. **Stop import** prevents further actions. Earlier changes remain in the account.
+4. Watch the highlighted input and progress. For details, turn on **View → Import log**. **Stop import** prevents further actions. Earlier changes remain in the account.
 5. Open the destination with **Open playlist**. At the end of the log, inspect **Failed or unverified songs**. The editor underlines these entries. **Edit text** lets you correct them. **Prepare retry** loads just those entries and keeps the playlist name. Check the preview before importing again. **View last import log** recovers a report in the same tab.
+
+### Amazon Music search
+
+After approval, Crate & Cue expands the player’s search control if needed, activates the textbox and checks that the query stayed in the current field. It can return focus from its verification tab to the original search tab. Keep both tabs open. If the search stays idle, it retries once using Enter. The playlist picker uses a separate filter and selects the matching playlist by name.
 
 ### How YouTube Music creates a playlist
 
@@ -170,7 +174,9 @@ YouTube Music also accepts unnamed song arrays with the destination entered sepa
 
 **Link queue** keeps a local list of canonical links. **Page Export** scans loaded or scroll-accessible records and exports CSV, JSON, TXT or HTML. Choose songs, displayed albums or referenced albums, then review the columns. Missing metadata stays blank. Search filters may require separate scans. Spotify, Apple Music and JioSaavn retain their guided tools. See `README.txt` for the original Amazon-specific behavior and additional input examples.
 
-Use the header to float, dock, resize or minimize the panel. The appearance menu includes system, light, dark and high-contrast themes. Drag the pane grips to rearrange cards. Larger widths support two columns.
+Open **View** in the title bar to show the import log, album search log, Studio runs and logs, playlist input tips or pane move controls. These start hidden. Choices are saved for each music site. Hiding a log keeps its contents and the current logging level. Progress, review and error messages remain available.
+
+**View** also includes window position, theme, page space and reset controls. Turn on **Pane move controls** to rearrange cards by their grips. Wider layouts support two columns. Press Escape or click outside to close the menu.
 
 Chrome stores album jobs, history and preferences locally by site. Playlist drafts, logs, pending confirmations and guided queues are scoped to a tab and service. Closing the tab, restarting Chrome or reloading the extension can clear session records. **Data & help → Clear local data** removes saved site data and this tab's session entries. Account playlists and downloaded files are separate. Search terms and requested playlist changes go to the player. No extra credentials are collected.
 
@@ -182,6 +188,7 @@ Chrome stores album jobs, history and preferences locally by site. Playlist draf
 node build-release.cjs
 node --test tests/*.test.cjs
 python tests/native-workspace-smoke.py
+python tests/view-menu-smoke.py
 python tests/youtube-workflows-smoke.py
 python tests/youtube-chooser-smoke.py
 python tests/youtube-create-smoke.py
@@ -194,7 +201,7 @@ python tests/studio-smoke.py
 python tests/transfer-smoke.py
 # Optional 51-song test on a simulated web player, using a POSIX shell
 CUE_SEARCH_CASES=batch CUE_SYNTHETIC_ROWS=51 python tests/youtube-search-smoke.py
-python scripts/package.py --output dist/Crate-and-Cue-2.0.0-Extension.zip
+python scripts/package.py --output dist/Crate-and-Cue-2.0.1-Extension.zip
 ```
 
 The Python browser tests need Playwright. Set `CHROMIUM_PATH` to the Chromium executable for all suites. The tests use manifest-ordered code, synthetic pages, intercepted navigation and simulated Chrome storage. They exercise real document changes and popup tabs without sending account requests. The chooser test runs with fictional examples. To replay local HTML, pass the chooser fragment and then a one-track playlist fragment with suggestions as the two file arguments. Native menu handlers and playlist persistence are simulated. The Library test optionally accepts local drawer, section header and contents fragments in that order. The search test can also read a local import log followed by Home, Library, playlist and chooser HTML captures. This optional replay uses lxml and simulates search results and saves. For a retry simulation, supply the original all-unverified input log, set `CUE_REPLAY_LOG` to the subsequent import log and use `CUE_SEARCH_CASES=retry`. This seeds verified memberships and simulates blocked menus and mismatched artists. Account captures stay outside the archive. No live signed-in account or Chrome Web Store deployment was tested for this release.

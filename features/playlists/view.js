@@ -4,8 +4,8 @@ function mountPlaylistCreator(root, {service} = {}) {
   const playerName = service?.name || 'Amazon Music';
   root.innerHTML = `
     <div class="field-card playlist-input">
-      <div class="actions"><button id="open-studio">Files, batches &amp; transfers</button><button id="compare-list">Compare only</button></div>
-      <div class="field-heading"><label for="playlist-json">Playlist Text</label></div>
+      <div class="field-heading"><label for="playlist-json">Playlist text</label>
+        <button class="utility" id="open-studio">Files, batches &amp; transfers</button></div>
       <p class="hint" id="playlist-format">Enter one song per row, with optional artist and year. You can also paste a list of titles, a spreadsheet, a Markdown table, or playlist JSON.</p>
       <textarea id="playlist-json" aria-describedby="playlist-format" spellcheck="false" placeholder="Shape of You, Ed Sheeran, 2017&#10;Happy, Pharrell Williams"></textarea>
       <div id="failure-review" hidden>
@@ -18,7 +18,7 @@ function mountPlaylistCreator(root, {service} = {}) {
           <option value="rows">One song per row</option><option value="titles">Comma-separated titles</option>
         </select>
         <label class="check-option"><input type="checkbox" id="first-name"> First row contains the playlist name</label>
-        <div id="name-field"><label for="playlist-name">Album / playlist name (required)</label>
+        <div id="name-field"><label for="playlist-name">Playlist name (required)</label>
           <input type="text" id="playlist-name" placeholder="Name on Amazon Music" required></div>
       </div>
       <details id="playlist-preview" hidden><summary></summary><ol aria-label="Parsed songs"></ol></details>
@@ -27,6 +27,7 @@ function mountPlaylistCreator(root, {service} = {}) {
       <div id="destination-review" hidden></div>
       <div class="actions">
         <button class="primary" id="import" aria-describedby="public-note">Check playlist</button>
+        <button id="compare-list">Compare only</button>
         <button id="stop-import" hidden>Stop import</button>
         <a id="destination" target="_blank" rel="noopener" hidden>Open playlist</a>
       </div>
@@ -81,7 +82,7 @@ function mountPlaylistCreator(root, {service} = {}) {
     if (!issues?.length || !parsed || issues.some(issue => !parsed.spans[issue.index - 1])) return;
     review = issues;
     el('failure-count').textContent = issues.length + (issues.length === 1 ? ' song needs' : ' songs need') +
-      ' review. Red underlines mark these entries. See the end of the log for reasons.';
+      ' review. Red underlines mark these entries. See View → Import log for details.';
     el('failure-review').hidden = false;
     showMarks(true);
   }
@@ -304,7 +305,7 @@ function mountPlaylistCreator(root, {service} = {}) {
       planView.hidden=true;
       cuePlans.note('Info','Approved playlist',{count:plan.rows.filter(r=>r.selected).length});
       const prepared=cuePlans.input(group);
-      const report = await importer(prepared, {...settings, policy,binding:plan.binding,selected,intent:cuePlans.intent,verifier, draftId, textInput: !json, signal: abort.signal, onProgress(p) {
+      const report = await importer(prepared, {...settings, policy,binding:plan.binding,selected,intent:cuePlans.intent,verifier, ownerToken:token, draftId, textInput: !json, signal: abort.signal, onProgress(p) {
         clearCurrent = p.clearLog;
         if(cuePlans.level()!=='Off')showLog(p.log, p.runId);
         runProgress(el('import-progress'), el('import-percent'), p.summary.processed, p.summary.requested);

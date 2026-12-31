@@ -1,23 +1,31 @@
-# Crate & Cue — title-bar controls and floating-window resizing
+# Crate & Cue window controls
 
-## Apply
-Requires the installed Shared Themes & Docking patch (including its manifest registration). Extract at the extension root, overwrite `features/page-export/appearance.js`, reload in `chrome://extensions/`, then refresh the music page. No installer or manifest change needed. The tests and this document are development-only.
+## View
 
-## Usage
-- The four icon buttons near the original position control select Float, Dock left, Dock right, and Dock bottom. Hover for labels; keyboard users can Tab and press Enter/Space. The active position has a theme accent and `aria-pressed` state.
-- The adjacent appearance icon opens a viewport-clamped native popover. Choose a global theme or toggle Reserve page space. Escape/outside click dismisses the popover. Reset remains available when the original dropdown provides it.
-- Drag any of the four edges or four corners while floating. Edge handles also support Arrow keys (16 pixels per step). The resize controller enforces a minimum of 320×240 where the viewport permits and clamps the window to the viewport. Docked windows do not receive floating resize handles. Native dragging and native docking are not replaced.
+Open **View** in the title bar. Press Escape or click outside to dismiss it. Each music site remembers which optional panels to show. Only controls that apply to the current site appear.
 
-## Compatibility
-The original recognized position select remains in the DOM; the icon controls dispatch its input/change events. A select with unrepresented options stays visible. In non-native fixtures, the existing fallback docking controller is reused. When a header or dock control cannot be identified, the toolbar is placed before the tools. A page that cannot safely be resized continues to use overlay or fallback floating behavior as before. Exact native geometry persistence and current live provider behavior depend on the installed extension's own handlers. The current patch has not been validated against the full installed native UI.
+| Option | Where to find it |
+| --- | --- |
+| Import log | Playlist creator, including Copy log and View last import log |
+| Album search log | Album URLs, under Detailed log |
+| Studio runs & logs | Studio, including Diagnostic detail and Export diagnostics |
+| Playlist input tips | Above the playlist text editor |
+| Pane move controls | The grips on movable cards. Drag a grip or click it for keyboard-accessible actions. |
 
-## Regression checks
-Run with the previously installed Page Export engine, panel and integration modules, Python Playwright and Chromium:
+These options start off. Hiding a panel preserves its data. Change the diagnostic level in Studio to control logging. Approval prompts, progress, errors and retry controls remain in the main workflow.
 
-```
-python tests/shared-appearance-smoke.py
-python tests/shared-appearance-responsive-smoke.py
+## Position and resizing
+
+- In **View → Position**, choose Float, Dock left, Dock right or Dock bottom. The selected button is highlighted. The same menu holds Theme, Reserve page space and Reset window position.
+- Drag the title bar to move the window. Drop it at the left, right or bottom edge to dock. Where the page cannot reserve space, the panel overlays the player.
+- Drag a floating window by any edge or corner to resize. A focused resize handle responds to arrow keys in 16-pixel steps. Floating windows respect the viewport and a minimum size of 320 by 240 pixels where space permits.
+
+## Development
+
+Edit `src/ui/appearance.js` for menu presentation and `panel.js` for the optional panel settings. Run `node build-release.cjs` to update the checked-in runtime. See the README for Playwright setup.
+
+```sh
+python tests/view-menu-smoke.py
+python tests/native-workspace-smoke.py
 node --test tests/shared-appearance-contrast.test.cjs
 ```
-
-The Chromium fixtures cover all eight mouse-drag directions, keyboard resizing, docking/undocking, viewport clamping, native position forwarding, themes, page reservation and exports. The responsive suite checks five viewport sizes, including 320×300. No external runtime libraries are introduced.
