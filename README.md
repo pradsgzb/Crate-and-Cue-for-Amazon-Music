@@ -1,15 +1,15 @@
 # Crate & Cue — Album Finder & Playlist Builder
 
-**Version 2.0.1 · Playlist Studio**
+**Version 2.0.2 · Playlist Studio**
 
 Build a playlist from text or a spreadsheet, compare it with a saved playlist, or copy tracks across services. The extension checks what is already saved before it searches for anything.
 
 ## Install or upgrade
 
 1. Copy any important results, logs and queues before reloading. Keep a backup of the existing extension folder. Uninstalling can remove saved history. Reloading clears Chrome session data.
-2. Extract the **2.0.0 → 2.0.1** changes ZIP into your existing 2.0.0 folder containing `manifest.json`. Preserve the folders and replace matching files. If you are still on 1.2.4, apply the 2.0.0 update first.
+2. Extract the **2.0.1 → 2.0.2** changes ZIP into your existing 2.0.1 folder containing `manifest.json`. Preserve the folders and replace matching files. Apply earlier changes in order if you have an older version.
 3. For an existing unpacked installation, replace its files in the same folder and click **Reload** on its card in `chrome://extensions/`. For a new installation, enable **Developer mode**, click **Load unpacked** and select the folder containing `manifest.json`. Disable other copies.
-4. Verify version **2.0.1**. This update adds no permissions. Refresh every open player tab. Open the extension on the English desktop web player with **Alt+Shift+M**.
+4. Verify version **2.0.2**. This update adds no permissions. Refresh every open player tab. Open the extension on the English desktop web player with **Alt+Shift+M**.
 5. Choose **Playlist creator** or **Studio**. On a playlist page, **Page Export** may open first.
 
 The original YouTube Music creator defaults to **Public**. Studio defaults to **Private**. Select **Private** if you want a private test playlist. Native UI changes, alternate languages and account-specific layouts can affect recognition. The native workflows use the signed-in web player without separate API keys or OAuth setup.
@@ -118,6 +118,16 @@ Happy
 4. Watch the highlighted input and progress. For details, turn on **View → Import log**. **Stop import** prevents further actions. Earlier changes remain in the account.
 5. Open the destination with **Open playlist**. At the end of the log, inspect **Failed or unverified songs**. The editor underlines these entries. **Edit text** lets you correct them. **Prepare retry** loads just those entries and keeps the playlist name. Check the preview before importing again. **View last import log** recovers a report in the same tab.
 
+### Reviewing Amazon Music playlists
+
+**Check playlist** displays how many entries the reader has seen. The reader counts repeated playlist entries separately and skips songs already matched. If the first pass falls short, it retries with smaller scroll steps. Keep both player tabs open.
+
+- **Complete comparison** — Review the missing songs, then choose **Search & save**. No track search or save happens during the comparison.
+- **Partial comparison** — The warning shows how many entries were readable. Try **Rescan playlist** or use **Check destinations** in Studio. Unmatched songs appear as **Unconfirmed** because they might already be present. To proceed, select individual rows or **Select unconfirmed**, review the duplicate warning and confirm. The extension rechecks the same playlist before acting. Existing matches and duplicate inputs stay excluded.
+- **No readable rows** — If Amazon reports tracks but none can be read, saving remains blocked. Check the signed-in account, let the playlist finish loading and choose **Rescan playlist**. A confirmed empty playlist can proceed normally.
+
+For troubleshooting, enable **View → Import log**. The `playlistScans` entry includes the displayed count, entries read, distinct recordings, scan attempts and coverage. The requested song count describes the input list and may differ from the playlist size.
+
 ### Amazon Music search
 
 After approval, Crate & Cue expands the player’s search control if needed, activates the textbox and checks that the query stayed in the current field. It can return focus from its verification tab to the original search tab. Keep both tabs open. If the search stays idle, it retries once using Enter. The playlist picker uses a separate filter and selects the matching playlist by name.
@@ -198,10 +208,11 @@ python tests/browser-smoke.py
 python tests/album-editions-smoke.py
 python tests/album-edition-fallback-smoke.py
 python tests/studio-smoke.py
+python tests/amazon-scan-smoke.py
 python tests/transfer-smoke.py
 # Optional 51-song test on a simulated web player, using a POSIX shell
 CUE_SEARCH_CASES=batch CUE_SYNTHETIC_ROWS=51 python tests/youtube-search-smoke.py
-python scripts/package.py --output dist/Crate-and-Cue-2.0.1-Extension.zip
+python scripts/package.py --output dist/Crate-and-Cue-2.0.2-Extension.zip
 ```
 
 The Python browser tests need Playwright. Set `CHROMIUM_PATH` to the Chromium executable for all suites. The tests use manifest-ordered code, synthetic pages, intercepted navigation and simulated Chrome storage. They exercise real document changes and popup tabs without sending account requests. The chooser test runs with fictional examples. To replay local HTML, pass the chooser fragment and then a one-track playlist fragment with suggestions as the two file arguments. Native menu handlers and playlist persistence are simulated. The Library test optionally accepts local drawer, section header and contents fragments in that order. The search test can also read a local import log followed by Home, Library, playlist and chooser HTML captures. This optional replay uses lxml and simulates search results and saves. For a retry simulation, supply the original all-unverified input log, set `CUE_REPLAY_LOG` to the subsequent import log and use `CUE_SEARCH_CASES=retry`. This seeds verified memberships and simulates blocked menus and mismatched artists. Account captures stay outside the archive. No live signed-in account or Chrome Web Store deployment was tested for this release.

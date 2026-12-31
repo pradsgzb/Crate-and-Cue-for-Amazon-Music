@@ -58,6 +58,14 @@ const cueStudio = (() => {
       a.target = '_blank';
       wrap.append(a);
     }
+    if (binding.partial) {
+      const notice = node('div', binding.warning +
+        ' Existing matches are skipped. Unconfirmed tracks may already be present. ' +
+        (plan.readOnly ? 'Check the playlist again for a complete comparison.' :
+          'Rescan or select the unconfirmed tracks you want to check.'), 'cc-message warning');
+      notice.setAttribute('role', 'alert');
+      wrap.append(notice);
+    }
     wrap.append(
       node(
         'div',
@@ -79,9 +87,9 @@ const cueStudio = (() => {
       for (const r of showing.slice(0, limit)) {
         const maySelect =
           writable &&
-          (r.status === 'Missing' ||
+          (r.status === 'Missing' || r.status === 'Unconfirmed' ||
             r.status === 'Ready' ||
-            (r.status === 'Review' && !r.song.artistName && !r.candidates?.length && !plan.partial));
+            (r.status === 'Review' && !r.song.artistName && !r.candidates?.length && (!plan.partial || binding.partial)));
         const item = node(maySelect ? 'label' : 'div', null, 'cc-item');
         if (maySelect) {
           const check = node('input');
@@ -150,13 +158,13 @@ const cueStudio = (() => {
     tools.append(filter);
     if (writable) {
       for (const [name, value] of [
-        ['Select missing', true],
+        [binding.partial ? 'Select unconfirmed' : 'Select missing', true],
         ['Clear selection', false],
       ])
         tools.append(
           button(name, () => {
             for (const r of shown())
-              if (['Ready', 'Missing'].includes(r.status) || !value) r.selected = value;
+              if (!value || (!r.pending && ['Ready', 'Missing', 'Unconfirmed'].includes(r.status))) r.selected = value;
             draw();
             onChange();
           })
@@ -853,6 +861,7 @@ const cueStudio = (() => {
             )
           ),
           url: plan.binding.url,
+          partial: plan.partial,
         };
       }
       const d = cueDiscover.read();

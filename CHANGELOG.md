@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.2 · Amazon playlist scans · 2026-12-31
+
+- Count repeated playlist entries separately from unique recordings and recognize nested Amazon Music rows and track menu IDs.
+- Retry delayed rows automatically and report progress, counts, attempts and coverage.
+- Show a partial comparison with a rescan option and explicit selection for unconfirmed songs. Keep unreadable destinations blocked and recheck before saving.
+
 ## 2.0.1 · Amazon search and workspace controls · 2026-12-31
 
 - Activate Amazon Music search before entering a query, follow replaced textboxes and retry an idle lookup once. Activate the playlist filter without submitting a selection.

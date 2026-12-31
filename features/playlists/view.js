@@ -108,6 +108,7 @@ function mountPlaylistCreator(root, {service} = {}) {
     message('Retry list prepared. Check the entries, then choose ' + start.textContent + '.');
   };
   function update() {
+    if (!service) start.textContent='Check playlist';
     clearReview();
     const source = playlistInput.inspect(field.value);
     const custom = service?.json(source);
@@ -217,6 +218,8 @@ function mountPlaylistCreator(root, {service} = {}) {
     const next=document.createElement('button');
     next.className='primary';next.id='approve-missing';
     const back=document.createElement('button');back.textContent='Back to editing';back.id='cancel-plan';
+    const retry=document.createElement('button');
+    retry.id='rescan-playlist';retry.textContent='Rescan playlist';retry.hidden=!plan.binding.partial;
     const updateCount=()=>{
       const n=plan.rows.filter(r=>r.selected).length;
       next.disabled=!n;
@@ -224,20 +227,21 @@ function mountPlaylistCreator(root, {service} = {}) {
     };
     cueStudio.renderPlan(planView,plan,updateCount);
     updateCount();
-    planView.append(next,back);
-    el('import-status').textContent='Review before searching';
-    next.scrollIntoView({block:'nearest'});
+    planView.append(next,retry,back);
+    el('import-status').textContent=plan.binding.partial?'Partial scan · review required':'Review before searching';
+    (plan.binding.partial ? planView : next).scrollIntoView({block:'nearest'});
     return new Promise(resolve=>{
-      const cancel=()=>resolve(false);
+      const finish=value=>{signal.removeEventListener('abort',cancel);resolve(value);};
+      const cancel=()=>finish(false);
       signal.addEventListener('abort',cancel,{once:true});
       back.onclick=cancel;
+      retry.onclick=()=>finish('rescan');
       next.onclick=()=>{
         if(next.disabled||signal.aborted)return;
         const summary=cuePlans.approve(plan);
         const warning=settings.updatePrivacy?' Apply '+settings.privacy+' visibility to the existing playlist.':'';
         if(!confirm((warning?summary.replace('Preserve all existing tracks and visibility.','Keep existing tracks.'):summary)+warning))return;
-        signal.removeEventListener('abort',cancel);
-        resolve(true);
+        finish(true);
       };
     });
   }
@@ -291,13 +295,27 @@ function mountPlaylistCreator(root, {service} = {}) {
       const importer = service?.run || importAmazonMusicPlaylist;
       el('import-status').textContent='Reading destination…';
       cuePlans.note('Info','Check destination',{count:input.songs.length});
-      const plan=await cuePlans.inspect(group,{verifier,signal:abort.signal,onProgress:p=>{el('import-status').textContent=p.phase;}});
-      cuePlans.close(verifier);
-      abort.signal.throwIfAborted();
-      showDestination(plan.binding.url);
-      cuePlans.note('Info','Review',{count:plan.rows.length,missing:plan.rows.filter(r=>r.status==='Missing').length});
-      if(!await decision(plan,settings,abort.signal)){
-        el('import-status').textContent='No changes made';return;
+      let plan;
+      while (true) {
+        plan=await cuePlans.inspect(group,{verifier,signal:abort.signal,onProgress:p=>{el('import-status').textContent=p.phase;}});
+        cuePlans.close(verifier);
+        abort.signal.throwIfAborted();
+        showDestination(plan.binding.url);
+        cuePlans.note('Info','Review',{count:plan.rows.length,missing:plan.rows.filter(r=>r.status==='Missing').length});
+        if (plan.binding.scan && cuePlans.level()!=='Off') {
+          const scan=plan.binding.scan;
+          showLog(playerName+' · '+input.albumName+'\n'+JSON.stringify({run:token,stage:'destination review',
+            requested:input.songs.length,playlistScans:[scan],submitted:0})+'\n'+
+            (plan.binding.warning || 'Read '+scan.observed+' playlist entries.')+'\n'+cuePlans.counts(plan.rows), token);
+        }
+        const action=await decision(plan,settings,abort.signal);
+        if (!action) {el('import-status').textContent='No changes made';return;}
+        if (action!=='rescan') break;
+        abort.signal.throwIfAborted();
+        planView.hidden=true;
+        group.target.playlistUrl=plan.binding.url;
+        showLog('',token);
+        verifier=cuePlans.helper(token);
       }
       abort.signal.throwIfAborted();
       verifier=cuePlans.helper(token);
@@ -321,12 +339,17 @@ function mountPlaylistCreator(root, {service} = {}) {
     } catch (e) {
       message(e.message);
       cuePlans.note('Error','Check or import stopped',{reasonCode:e.name});
-      if(!logArea.value&&cuePlans.level()!=='Off'){
+      if (e.scanInfo) {
+        cuePlans.close(verifier);
+        start.textContent='Rescan playlist';
+      }
+      if((e.scanInfo||!logArea.value)&&cuePlans.level()!=='Off'){
         const detail={run:token,playlist:input.albumName,error:e.message,requested:input.songs.length,verified:0,processed:0,submitted:0,finished:true,stillUnverified:[],failureReportVersion:1};
+        if (e.scanInfo) detail.playlistScans=[e.scanInfo];
         const log=playerName+' · '+input.albumName+'\n'+JSON.stringify(detail)+'\n'+e.message;
         cueSession.setItem('amazonMusic.import.latest',log);showLog(log,token);
       }
-      el('import-status').textContent = 'Import stopped';
+      el('import-status').textContent = e.scanInfo ? 'Playlist unreadable · no changes made' : 'Import stopped';
     } finally {
       el('am-privacy').disabled=false;
       planView.hidden=true;

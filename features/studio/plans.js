@@ -15,6 +15,7 @@ const cuePlans = (() => {
       'row',
       'elapsedMs',
       'count',
+      'expectedCount',
       'matched',
       'missing',
       'status',
@@ -155,16 +156,27 @@ const cuePlans = (() => {
       throw Error('A playlist with this name exists. Rename the new copy first.');
     if (binding.url) reconcile(binding.url, binding.inventory);
     const diff = cueMatch.compare(group.songs, binding.inventory, opts.policy);
+    // A partial read proves presence but cannot prove absence. Require a
+    // separate selection before permitting any lookups for unconfirmed rows.
+    if (binding.partial) {
+      for (const row of diff.rows) {
+        if (row.status !== 'Missing') continue;
+        row.status = 'Unconfirmed';
+        row.reason = 'Not found in the readable part of the playlist.';
+        row.selected = false;
+      }
+    }
     // Never preselect an operation that may already have reached the player.
     const pending = new Set(receipts());
     for (const row of diff.rows) {
       const id = row.song.chosenId || row.song.trackId;
-      if (id && pending.has(binding.url + '|' + id) && row.status === 'Missing') {
+      if (id && pending.has(binding.url + '|' + id) && ['Missing','Unconfirmed'].includes(row.status)) {
         row.selected = false;
+        row.pending = true;
         row.reason = 'A previous save has not been verified. Check the playlist first.';
       }
     }
-    return { group, binding, ...diff };
+    return { group, binding, partial: !!binding.partial, ...diff };
   }
   function helper(token) {
     const verifier = window.open('about:blank', '_blank');
@@ -233,7 +245,7 @@ const cuePlans = (() => {
     });
   }
   function approve(plan) {
-    const selected = plan.rows.filter((r) => r.selected && ['Missing', 'Ready', 'Review'].includes(r.status));
+    const selected = plan.rows.filter((r) => r.selected && ['Missing', 'Ready', 'Review', 'Unconfirmed'].includes(r.status));
     if (!selected.length) throw Error('Select at least one missing recording.');
     if (plan.group.mode === 'compareOnly' || plan.readOnly) throw Error('This is a read-only comparison.');
     return (
@@ -244,6 +256,7 @@ const cuePlans = (() => {
       '” on ' +
       cuePlayer.name +
       '? ' +
+      (plan.binding.partial ? plan.binding.warning + ' Some selected songs may already be present. Continue despite the duplicate risk? ' : '') +
       (plan.binding.missing
         ? 'Create a ' + plan.group.target.newVisibility + ' playlist.'
         : 'Preserve all existing tracks and visibility.') +

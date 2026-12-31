@@ -948,7 +948,8 @@ async function importAmazonMusicPlaylist(input, {verifier, ownerToken, signal, o
   }
 
   async function scan(doc, selector, visitEntry, {
-    getRoot = collectionRoot, waitForRows = () => false, readEntries = area => contentLinks(area, selector)
+    getRoot = collectionRoot, waitForRows = () => false, readEntries = area => contentLinks(area, selector),
+    onViewport = () => {}, fullyMounted = () => false, slow = false
   } = {}) {
     let root = getRoot(doc);
     const entries = () => readEntries(root);
@@ -957,20 +958,42 @@ async function importAmazonMusicPlaylist(input, {verifier, ownerToken, signal, o
     if (!first) return;
     let host = scrollHost(first, doc);
     await scrollList(host, 0);
-    let stable = 0;
+    let stable = 0, stalled = 0, previous = '';
     const signature = items => items.map(el => [el.href, label(el)]).map(pair => pair.join(' ')).join('\n');
     for (let step = 0; step < 240; step++) {
-      if (!root.isConnected) {
+      signal.throwIfAborted();
+      if (!root.isConnected || !host.isConnected) {
         root = getRoot(doc);
         host = scrollHost(anchor(), doc);
         stable = 0;
       }
-      const items = entries();
+      let items = entries();
+      if (items.length) {
+        // A delayed first page can make a nested virtual list scrollable.
+        const current = scrollHost(items[0], doc);
+        if (current !== host) {
+          host = current;
+          await scrollList(host, 0);
+          items = entries();
+          stable = 0;
+        }
+      }
       items.forEach(visitEntry);
-      const pending = shown(root, '[aria-busy="true"],[role="progressbar"]').length;
-      if (host.scrollTop + host.clientHeight >= host.scrollHeight - 3 && !pending) {
-        if (++stable >= (waitForRows() ? 16 : 4)) {
-          const pageControls = ['load more', 'show more playlists', 'next page', 'show more songs'];
+      const pending = root.matches('[aria-busy="true"]') ||
+        shown(root, '[aria-busy="true"],[role="progressbar"]').some(el => !el.closest(outsideCollection));
+      onViewport();
+      // A fully mounted list can be counted directly, including off-screen
+      // rows. Do not scroll past it into unrelated recommendations.
+      if (!pending && fullyMounted(items)) return;
+      const bottom = host.scrollTop + host.clientHeight >= host.scrollHeight - 3;
+      if (bottom) {
+        const state = signature(items) + '|' + host.scrollHeight;
+        if (state !== previous) { stable = stalled = 0; previous = state; }
+        if (pending && ++stalled > 30) throw new Timeout('The player is still loading playlist rows.');
+        if (pending) stable = 0;
+        if (!pending && ++stable >= (waitForRows() ? 10 : 4)) {
+          const pageControls = ['load more', 'show more playlists', 'next page', 'show more songs',
+            'load more songs', 'load more tracks', 'show more tracks'];
           const more = named(root, buttonSelector, pageControls) || unique(contentLinks(main(doc), buttonSelector)
             .filter(el => pageControls.includes(norm(label(el))) && enabled(el)), 'collection pagination controls');
           if (!enabled(more)) { host.scrollTop = 0; return; }
@@ -984,14 +1007,15 @@ async function importAmazonMusicPlaylist(input, {verifier, ownerToken, signal, o
             return next.length && !shown(root, '[aria-busy="true"]').length && signature(next) !== before;
           }, 'new collection rows after pagination');
           host = scrollHost(anchor(), doc);
-          host.scrollTop = 0;
+          await scrollList(host, 0);
           stable = 0;
           continue;
         }
       } else stable = 0;
-      await scrollList(host, host.scrollTop + Math.max(1, Math.floor(host.clientHeight * 0.8)));
+      await scrollList(host, host.scrollTop + Math.max(1, Math.floor(host.clientHeight * (slow ? 0.45 : 0.75))));
+      if (slow && !bottom) await sleep(180);
     }
-    throw new Error('The full collection could not be scanned.');
+    throw new Timeout('The full collection could not be scanned.');
   }
 
   const libraryNames = ['my playlists', 'your playlists', 'library playlists'];
@@ -1092,6 +1116,8 @@ async function importAmazonMusicPlaylist(input, {verifier, ownerToken, signal, o
   // credit line. A list wrapper can carry a row role and a single playable ID.
   const playlistReader = (() => {
     const rows = '[role="row"],[role="listitem"],tr,li,music-image-row,music-text-row,' + horizontalItem +
+      ',[data-testid="ListItem"],[data-playback-engage-region][id],[aria-rowindex],[aria-posinset],' +
+      '[data-testid="TrackTile"],[data-testid="SongTile"]' +
       ',[data-track-id],[data-track-asin],[primary-text],[data-testid$="TrackRow" i],[data-testid$="TrackItem" i],' +
       '[data-testid$="SongRow" i],[data-testid$="TrackListItem" i],[data-testid$="SongItem" i]';
     const artistLink = 'a[href*="/artists/"]';
@@ -1101,7 +1127,9 @@ async function importAmazonMusicPlaylist(input, {verifier, ownerToken, signal, o
     const action = '[aria-label^="More options for " i],[aria-label^="Play " i]';
     const entries = [artistLink, secondary, primary, trackLink, action, rows].join(',');
     const containers = '[role="grid"],[role="table"],[role="list"],ul,ol,tbody,table';
-    const excluded = 'header,[data-testid*="PlaylistHeader" i],[data-testid*="PageHeader" i]';
+    const excluded = 'header,[data-testid*="PlaylistHeader" i],[data-testid*="PageHeader" i],' +
+      '[data-testid*="suggest" i],[aria-label*="recommended" i],[aria-label*="suggested songs" i],' +
+      '[role="dialog"],[role="menu"],[hidden]';
     const creditSeparator = /^(?:[\s,&+;/·×]|\b(?:and|with|feat\.?|ft\.?|featuring)\b)*$/i;
     const within = (node, selector) => node.matches(selector) ? [node, ...$$(node, selector)] : $$(node, selector);
     const namedValues = els => [...new Set(els.map(label).map(s => s.trim()).filter(Boolean))];
@@ -1113,7 +1141,11 @@ async function importAmazonMusicPlaylist(input, {verifier, ownerToken, signal, o
       const lists = shown(area, '[data-testid*="TrackList" i],[data-testid*="SongList" i],[aria-label="Playlist tracks" i],[aria-label="Playlist songs" i]')
         .filter(el => !el.closest(outsideCollection) && !el.matches(rows) && $(el, entries) &&
           (el.matches(containers) || /(?:TrackList|SongList|TrackListContainer|TrackList_Items)$/i.test(el.dataset.testid || '')));
-      return lists.find(el => lists.every(other => el.contains(other))) || area;
+      const tracks = lists.find(el => lists.every(other => el.contains(other)));
+      if (tracks) return tracks;
+      const grids = contentLinks(area, '[role="grid"],[role="table"],[data-testid="PlaylistTracks"]')
+        .filter(el => !el.closest(excluded) && $(el, entries));
+      return grids.length === 1 ? grids[0] : area;
     }
     function separateCredits(links) {
       // Punctuation between links can join featured artists. A song title,
@@ -1173,12 +1205,60 @@ async function importAmazonMusicPlaylist(input, {verifier, ownerToken, signal, o
         trackIdFromUrl(node.getAttribute('primary-href')) || (node.matches(rows) && node.getAttribute('data-asin')) || null;
       return { title, id, artist: artistText(node, artists) };
     }
+    // Read one recording per rendered row. Some Amazon layouts put the ID on
+    // a sibling of ListItem, and expose the only credit in its accessible name.
+    function readRow(row) {
+      const links = within(row, trackLink);
+      const ids = new Set(links.map(trackId).filter(Boolean));
+      const menus = $$(row, '[data-testid*="Track_ContextMenu" i][id]');
+      if (ids.size > 1 || menus.length > 1) return null;
+      const id = [...ids][0] || row.getAttribute('data-track-id') || row.getAttribute('data-track-asin') ||
+        trackIdFromUrl(row.getAttribute('primary-href')) || (/^[a-z0-9]{10}$/i.test(menus[0]?.id || '') && menus[0].id) ||
+        row.getAttribute('data-asin') || null;
+      const titles = within(row, primary).filter(el => !el.closest('[aria-hidden="true"]'));
+      const text = el => (el?.textContent?.trim() || el?.getAttribute('aria-label') || '').replace(/^Navigate to\s+/i, '');
+      const values = [...new Set(titles.map(text).filter(Boolean))];
+      if (values.length > 1) return null;
+      const artists = within(row, artistLink);
+      const credit = row.querySelector('[data-testid="ListItem"][aria-label]') || row;
+      const parts = credit.getAttribute('aria-label')?.match(/^(.+)\s+by\s+(.+)$/i);
+      const title = values[0] || row.getAttribute('primary-text') || text(links.find(a => text(a))) ||
+        parts?.[1] || plainTitle(row, artists);
+      if (!title && !id) return null;
+      const artist = artists.length ? [...new Set(artists.map(text).filter(Boolean))].join(' & ') :
+        parts?.[2] || text($(row, secondary)) || row.getAttribute('secondary-text') || '';
+      return {title, artist, id};
+    }
+    function position(row, area) {
+      for (let el = row; el && el !== area; el = el.parentElement) {
+        for (const field of ['aria-posinset', 'aria-rowindex', 'data-index', 'data-item-index']) {
+          const value = el.getAttribute(field);
+          if (/^\d+$/.test(value)) return Number(value) + (field.startsWith('data-') ? 1 : 0);
+        }
+      }
+      const label = $(row, '[aria-label^="Track " i],[aria-label^="Play Track " i],[aria-label^="Pause Track " i]');
+      const number = label?.getAttribute('aria-label').match(/^(?:(?:Play|Pause)\s+)?Track\s+(\d+)$/i);
+      return number ? Number(number[1]) : null;
+    }
     // Cache only one DOM pass. Virtual lists can reuse their nodes on scroll.
     function pass(area) {
       const cache = new Map();
       const result = new Map();
+      const covered = new Set();
+      const coveredByRow = el => {
+        for (; el && el !== area; el = el.parentElement) if (covered.has(el)) return true;
+        return false;
+      };
+      for (const row of contentLinks(area, rows)) {
+        if (row.closest(excluded) || coveredByRow(row) || row.matches(containers)) continue;
+        if ($$(row, '[role="row"],[data-testid="ListItem"],[aria-posinset]').length > 1) continue;
+        const c = readRow(row);
+        if (!c) continue;
+        covered.add(row);
+        result.set(row, c);
+      }
       for (const seed of contentLinks(area, entries)) {
-        if (seed.closest(excluded)) continue;
+        if (seed.closest(excluded) || coveredByRow(seed) || $(seed, rows)) continue;
         let partial;
         for (let node = seed; node && node !== area; node = node.parentElement) {
           if (!cache.has(node)) cache.set(node, describe(node));
@@ -1193,80 +1273,156 @@ async function importAmazonMusicPlaylist(input, {verifier, ownerToken, signal, o
       return result;
     }
     function expectedCount(doc) {
+      const metadata = contentLinks(main(doc), '[data-testid="PageHeaderMetadata_TertiaryBox_TrackCount"],' +
+        '[data-testid*="PageHeader" i][data-testid$="TrackCount" i],header [data-testid$="TrackCount" i]');
+      const count = el => {
+        const value = (el.innerText || el.getAttribute('aria-label') || '').replace(/\s+/g, ' ');
+        const m = value.match(/(?:^|[^\d,.])(\d[\d,]*)\s+(?:songs?|tracks?)\b/i);
+        return m ? Number(m[1].replace(/,/g, '')) : null;
+      };
+      for (const el of metadata) {
+        const n = count(el);
+        if (n !== null) return n;
+      }
       const title = heading(doc);
       for (let el = title?.parentElement; el && el !== main(doc); el = el.parentElement) {
-        if ($(el, artistLink) || $(el, '[role="grid"],[role="table"]')) break;
-        const m = el.innerText.match(/(?:^|[^\d,.])([\d,]+)\s+(?:songs?|tracks?)\b/i);
-        if (m) return Number(m[1].replace(/,/g, ''));
+        if ($(el, '[role="grid"],[role="table"],[data-testid="ListItem"]')) break;
+        const n = count(el);
+        if (n !== null) return n;
       }
       return null;
     }
-    return { root, pass, expectedCount };
+    return { root, pass, expectedCount, position };
   })();
 
   async function membership(doc, { visibleOnly = false, members = new Set(), recordings } = {}) {
     await wait(() => samePlaylist(playlistOn(doc), targetUrl), 'the requested playlist ID and title');
-    const expectedCount = playlistReader.expectedCount(doc);
-    let items;
+    let expectedCount = playlistReader.expectedCount(doc);
+    // Coverage counts playlist entries, including legitimate repeats. Membership
+    // uses recording IDs and normalized credits, independently of the row count.
+    const observed = new Map();
+    let items, area;
+    const checkDestination = () => {
+      signal.throwIfAborted();
+      const current = playlistUrl(doc.location.href) || playlistOn(doc);
+      if (audit.closed || audit.document !== doc || !samePlaylist(current, targetUrl))
+        throw new RunError('The destination changed while reading it. Open the intended playlist and check again.');
+    };
     const read = root => {
+      checkDestination();
+      area = root;
       items = playlistReader.pass(root);
       return [...items.keys()];
     };
-    const observed = new Map();
-    function index(el) {
+    const occurrences = new Map();
+    function index(el, i) {
+      if (!i) occurrences.clear();
       const c = items.get(el);
       const key = songKey(c.title, c.artist);
-      observed.set(c.id || key, c);
+      const recording = c.id || key;
+      const position = playlistReader.position(el, area);
+      // Unnumbered lists can mount all copies at once. Count each occurrence
+      // once across overlapping viewports, even when the DOM nodes are recycled.
+      const occurrence = (occurrences.get(recording) || 0) + 1;
+      occurrences.set(recording, occurrence);
+      const slot = JSON.stringify([recording, position, position === null ? occurrence : 0]);
+      const prior = observed.get(slot);
+      if (!prior || (!prior.artist && c.artist) || (!prior.id && c.id) || (!prior.title && c.title))
+        observed.set(slot, {...c, position});
       if (c.id) members.add(c.id);
       if (!c.title) return;
       members.add(key);
       if (recordings && c.artist) {
         const bucket = catalog.bucket(c.title, c.artist);
         if (!recordings.has(bucket)) recordings.set(bucket, new Map());
-        recordings.get(bucket).set(c.id || key, c);
+        recordings.get(bucket).set(recording, c);
       }
     }
-    const ready = () => {
-      const area = playlistReader.root(doc);
-      return read(area).length || tracksEmpty.test(area.innerText) || expectedCount === 0;
-    };
     if (visibleOnly) {
       read(playlistReader.root(doc)).forEach(index);
       return members;
     }
-    try {
-      await wait(ready, 'playlist rows', 6500);
-      await scan(doc, '', index, {
-        getRoot: playlistReader.root, readEntries: read,
-        waitForRows: () => expectedCount !== null && observed.size < expectedCount
-      });
-    } catch (error) {
-      if (!(error instanceof Timeout)) throw error;
-      report.scanWarning = error.message;
+    let attempts = 0, warning = '', lastProgress = -1;
+    const total = () => expectedCount === null ? '' : ' of ' + expectedCount;
+    const progress = () => {
+      if (observed.size === lastProgress) return;
+      lastProgress = observed.size;
+      diagnostics.phase((attempts > 1 ? 'Rechecking' : 'Reading') + ' playlist · ' + observed.size + total() + ' entries');
+    };
+    const ready = () => {
+      expectedCount = playlistReader.expectedCount(doc) ?? expectedCount;
+      return read(playlistReader.root(doc)).length || expectedCount === 0 ||
+        (expectedCount === null && tracksEmpty.test(main(doc).innerText));
+    };
+    // A slower second pass fills holes left by delayed virtual rows. Never
+    // restart the playlist writer or issue a search while scanning.
+    for (let pass = 0; pass < 2; pass++) {
+      attempts++;
+      lastProgress = -1;
+      progress();
+      try {
+        await wait(ready, 'playlist rows', pass ? 3500 : 6500);
+        if (!items.size) {
+          // Player shells can briefly say "0 songs" while loading the real header.
+          await sleep(650);
+          await wait(ready, 'playlist rows after loading', 3500);
+        }
+        await scan(doc, '', index, {
+          getRoot: playlistReader.root, readEntries: read, slow: pass > 0,
+          waitForRows: () => expectedCount !== null && observed.size < expectedCount,
+          onViewport: progress,
+          fullyMounted: rows => rows.length === expectedCount && observed.size === expectedCount
+        });
+        warning = '';
+      } catch (error) {
+        if (!(error instanceof Timeout)) throw error;
+        warning = error.message;
+      }
+      expectedCount = playlistReader.expectedCount(doc) ?? expectedCount;
+      if (!warning && (expectedCount === null || expectedCount === observed.size)) break;
+      if (!recordings || (expectedCount !== null && observed.size > expectedCount)) break;
     }
+    checkDestination();
     const all = [...observed.values()];
+    if (all.every(row => row.position !== null)) all.sort((a, b) => a.position - b.position);
+    const empty = expectedCount === 0 || (expectedCount === null && tracksEmpty.test(main(doc).innerText));
     const snapshot = {
-      expectedCount, observed: all.length,
-      coverage: !all.length && !tracksEmpty.test(main(doc).innerText) && expectedCount !== 0 ? 'rows unreadable' :
+      expectedCount, observed: all.length, attempts,
+      distinctRecordings: new Set(all.map(c => c.id || songKey(c.title, c.artist))).size,
+      coverage: !all.length && !empty ? 'rows unreadable' : warning ? 'scan timed out' :
         expectedCount === null ? 'total unavailable' : all.length === expectedCount ? 'count agrees' : 'count differs',
       withId: all.filter(c => c.id).length, withArtist: all.filter(c => c.artist).length,
       sample: all.slice(0, 5).map(c => [c.title, c.artist, c.id])
     };
-    if (snapshot.coverage === 'rows unreadable' || snapshot.coverage === 'count differs') {
-      const area = playlistReader.root(doc);
+    const partial = Boolean(warning) || ['rows unreadable', 'count differs'].includes(snapshot.coverage);
+    if (partial) {
+      const root = playlistReader.root(doc);
       snapshot.layout = {
-        artistLinks: $$(area, 'a[href*="/artists/"]').length, trackLinks: $$(area, trackLink).length,
-        rowTypes: [...new Set($$(area, '[data-testid]').map(el => el.dataset.testid)
-          .filter(id => /track|song|metadata|primarytext|horizontalitem/i.test(id)))].slice(0, 12)
+        artistLinks: $$(root, 'a[href*="/artists/"]').length, trackLinks: $$(root, trackLink).length,
+        rowTypes: [...new Set($$(root, '[data-testid]').map(el => el.dataset.testid)
+          .filter(id => /track|song|metadata|primarytext|horizontalitem|listitem/i.test(id)))].slice(0, 12)
       };
-    }
-    if(recordings){
-      report.inventory=all;
-      if(report.scanWarning || ['rows unreadable','count differs'].includes(snapshot.coverage))
-        throw Error('Incomplete destination scan. Read the playlist again before continuing.');
+      report.scanWarning = 'Read ' + all.length + total() + ' playlist entries. ' +
+        (warning || 'The count differs from Amazon Music.');
     }
     report.playlistScans.push(snapshot);
     if (report.playlistScans.length > 4) report.playlistScans.splice(1, 1);
+    if (recordings) {
+      report.inventory = all;
+      report.partial = partial;
+      const {sample, ...scanInfo} = snapshot;
+      report.scanInfo = scanInfo;
+      cuePlans.note(partial ? 'Warn' : 'Info', 'Destination scan', {
+        count: all.length, attempt: attempts, status: snapshot.coverage, expectedCount,
+        matched: snapshot.distinctRecordings
+      });
+      if (partial && (!all.length || (!inspectOnly && !(binding?.partial && binding.url && selected?.length)))) {
+        const message = report.scanWarning + (!all.length
+          ? ' No tracks were readable. Check that the playlist has loaded, then rescan.'
+          : ' Check the playlist again to review the partial results before continuing.');
+        throw Object.assign(new RunError(message), {scanInfo});
+      }
+    }
     return members;
   }
 
@@ -1717,7 +1873,10 @@ async function importAmazonMusicPlaylist(input, {verifier, ownerToken, signal, o
   try {
     diagnostics.phase('open playlist');
     await openTarget();
-    if(inspectOnly)return {inventory:report.inventory||[],url:targetUrl,missing:!targetUrl};
+    if (inspectOnly) return {
+      inventory: report.inventory || [], url: targetUrl, missing: !targetUrl,
+      partial: Boolean(report.partial), scan: report.scanInfo, warning: report.scanWarning
+    };
     if(binding?.url&&policy)cuePlans.recheck(binding,report.inventory||[],policy);
     const missing = planMissing();
     diagnostics.phase('import');
