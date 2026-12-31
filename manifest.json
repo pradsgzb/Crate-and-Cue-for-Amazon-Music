@@ -1,11 +1,12 @@
 {
   "manifest_version": 3,
-  "name": "Crate & Cue \u2013 Album Finder & Playlist Builder",
-  "version": "1.2.4",
-  "description": "Collect album links, build playlist queues and export music metadata on supported music services.",
+  "name": "Crate & Cue – Album Finder & Playlist Builder",
+  "version": "2.0.0",
+  "description": "Compare playlists, import CSV or Excel files and copy missing tracks between Amazon Music and YouTube Music.",
   "permissions": [
     "storage",
-    "activeTab"
+    "activeTab",
+    "scripting"
   ],
   "action": {
     "default_title": "Open Crate & Cue",
@@ -88,6 +89,11 @@
         "https://jiosaavn.com/*"
       ],
       "js": [
+        "features/studio/identity.js",
+        "features/studio/formats.js",
+        "features/studio/discover.js",
+        "features/studio/plans.js",
+        "features/studio/studio.js",
         "app.js"
       ],
       "run_at": "document_idle"
@@ -114,5 +120,6 @@
   "options_ui": {
     "page": "guide.html",
     "open_in_tab": true
-  }
+  },
+  "short_name": "Crate & Cue"
 }

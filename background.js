@@ -4,6 +4,8 @@ importScripts('core/config.js');
 importScripts('providers/registry.js');
 importScripts('providers/apple.js');
 importScripts('core/worker.js');
+importScripts('vendor/xlsx.full.min.js');
+importScripts('core/studio-worker.js');
 
 const markets = cueSources.definitions.filter(s =>
   (s.id === 'amazon' && cueConfig.amazonTools) || (s.id === 'youtube' && cueConfig.youtubeTools)
@@ -156,7 +158,9 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (!source) return;
   const origin = new URL(sender.url).origin;
   if (msg?.channel === 'workspace') {
-    const work = msg.op === 'lookup' ? appleCatalog.lookup(msg, sender) :
+    const work = msg.op === 'transfer' ? inOrder(() => cueStudioWorker.transfer(msg,sender)) :
+      msg.op === 'workbook' ? Promise.resolve().then(() => cueStudioWorker.workbook(msg)) :
+      msg.op === 'lookup' ? appleCatalog.lookup(msg, sender) :
       msg.op === 'guide' ? chrome.runtime.openOptionsPage() :
       msg.op === 'connect' && typeof cueConnect !== 'undefined' ? cueConnect.stage(msg, sender) :
       inOrder(() => cueWorker.handle(msg,sender.tab.id,origin));
@@ -183,6 +187,12 @@ chrome.tabs.onRemoved.addListener(tabId => {
 chrome.action.onClicked.addListener(async tab => {
   if (tab.id == null) return;
   if (!cueSources.detect(tab.url)) {
+    if (/^https?:\/\//.test(tab.url || '')) {
+      try {
+        await chrome.scripting.executeScript({target:{tabId:tab.id}, files:['features/studio/discover.js','features/studio/generic.js']});
+        return;
+      } catch { /* Chrome can restrict page access. Offer the user guide. */ }
+    }
     await chrome.runtime.openOptionsPage();
     return;
   }

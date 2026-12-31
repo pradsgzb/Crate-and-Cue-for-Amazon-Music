@@ -38,7 +38,7 @@ const playlistFailures = (() => {
   }
 
   function collect(rows, report) {
-    return rows.filter(row => row.status !== 'duplicate input' && row.verified !== true).map(row => ({
+    return rows.filter(row => !['duplicate input','excluded'].includes(row.status) && row.verified !== true).map(row => ({
       index: row.index, title: row.songName, artist: row.artistName, year: row.year, status: row.status,
       reason: reason(row, report).trim()
     }));

@@ -62,3 +62,15 @@ def install_search(context):
       new MutationObserver(()=>{if(!document.querySelector('ytmusic-search-box'))mount()})
         .observe(document.body,{childList:true});
     })""")
+
+def approve_review(page):
+    """Explicitly review the read-only plan before exercising the native writer."""
+    page.wait_for_function("!!$('approve-missing') || !$('import').disabled",timeout=42000)
+    if not page.evaluate("!!$('approve-missing')"):
+        return False
+    page.evaluate("""()=>{
+      for(const c of $('destination-review').querySelectorAll('input[type=checkbox]:not(:checked)'))c.click();
+      if(window.decline||$('approve-missing').disabled)$('cancel-plan').click();
+      else $('approve-missing').click();
+    }""")
+    return True

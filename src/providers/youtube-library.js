@@ -75,6 +75,8 @@ const youtubeLibrary = (() => {
     privacy,
     check,
     createOnly = false,
+    inspectOnly = false,
+    expectedNew = false,
     onStatus = () => {},
     unresolved = false,
   }) {
@@ -319,13 +321,15 @@ const youtubeLibrary = (() => {
     doc = root.ownerDocument;
     const existing = await scan(root, priorIds);
     if (existing) {
-      if (createOnly) throw Error('A playlist with this name already exists. Choose another title.');
+      if (createOnly || expectedNew)
+        throw Error('A playlist with this name already exists. Choose another title.');
       return openCard(existing, false);
     }
     if (unresolved)
       throw Error(
         'A matching sidebar title has no readable playlist link. Open the playlist before importing.'
       );
+    if (inspectOnly) return { missing: true, opened: doc, name };
     const beforeCreate = () => {
       guard(doc);
       // A modal can temporarily mark its background aria-hidden or inert.

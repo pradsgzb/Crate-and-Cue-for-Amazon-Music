@@ -4,6 +4,7 @@ function mountPlaylistCreator(root, {service} = {}) {
   const playerName = service?.name || 'Amazon Music';
   root.innerHTML = `
     <div class="field-card playlist-input">
+      <div class="actions"><button id="open-studio">Files, batches &amp; transfers</button><button id="compare-list">Compare only</button></div>
       <div class="field-heading"><label for="playlist-json">Playlist Text</label></div>
       <p class="hint" id="playlist-format">Enter one song per row, with optional artist and year. You can also paste a list of titles, a spreadsheet, a Markdown table, or playlist JSON.</p>
       <textarea id="playlist-json" aria-describedby="playlist-format" spellcheck="false" placeholder="Shape of You, Ed Sheeran, 2017&#10;Happy, Pharrell Williams"></textarea>
@@ -21,9 +22,11 @@ function mountPlaylistCreator(root, {service} = {}) {
           <input type="text" id="playlist-name" placeholder="Name on Amazon Music" required></div>
       </div>
       <details id="playlist-preview" hidden><summary></summary><ol aria-label="Parsed songs"></ol></details>
-      <p class="hint" id="public-note">Import creates a public playlist or makes the named playlist public. Keep the player and verification tabs open.</p>
+      <p class="hint" id="public-note">Check the destination before searching. Existing playlist visibility stays unchanged.</p>
+      <label id="amazon-visibility">New playlist visibility <select id="am-privacy"><option value="private">Private</option><option value="public">Public</option></select></label>
+      <div id="destination-review" hidden></div>
       <div class="actions">
-        <button class="primary" id="import" aria-describedby="public-note">Import as public playlist</button>
+        <button class="primary" id="import" aria-describedby="public-note">Check playlist</button>
         <button id="stop-import" hidden>Stop import</button>
         <a id="destination" target="_blank" rel="noopener" hidden>Open playlist</a>
       </div>
@@ -39,6 +42,7 @@ function mountPlaylistCreator(root, {service} = {}) {
     </div>`;
   const el = id => root.querySelector('#' + id);
   const options = service?.setup(root);
+  el('amazon-visibility').hidden=!!service;
   const field = el('playlist-json'), logArea = el('import-log'), start = el('import');
   const message = value => { el('import-message').textContent = value; };
   const draftKey = 'amazonMusic.tools.playlistDraft';
@@ -194,10 +198,48 @@ function mountPlaylistCreator(root, {service} = {}) {
     if (!r || r.error) throw Error(r?.error || 'Extension disconnected. Refresh the player tab.');
   }
   chrome.runtime.onMessage.addListener((m, sender, reply) => {
-    if (m?.op === 'playlistAlive') reply({alive: Boolean(token && token === m.token && !abort?.signal.aborted)});
+    if (m?.op === 'playlistAlive' && token && token === m.token) reply({alive:true});
   });
   window.addEventListener('pagehide', () => abort?.abort());
   const stop = el('stop-import');
+  const planView=el('destination-review');
+  function toStudio(compare=false){
+    if(token)return;
+    musicPanel.select('studio');
+    const extended=/"(?:mode|schemaVersion|target|playlists|transfers|tracks|playlistName)"\s*:/i.test(field.value)||/^\s*[^,\n]+\s+[-–—]\s+[^,\n]+\s*$/m.test(field.value);
+    cueStudio.accept(field.value,nameField.value,compare,extended?null:parsed?.input);
+  }
+  el('open-studio').onclick=()=>toStudio();
+  el('compare-list').onclick=()=>toStudio(true);
+  function decision(plan,settings,signal){
+    planView.hidden=false;
+    const next=document.createElement('button');
+    next.className='primary';next.id='approve-missing';
+    const back=document.createElement('button');back.textContent='Back to editing';back.id='cancel-plan';
+    const updateCount=()=>{
+      const n=plan.rows.filter(r=>r.selected).length;
+      next.disabled=!n;
+      next.textContent=(plan.binding.missing?'Create & search':'Search & save')+' · '+n+' selected';
+    };
+    cueStudio.renderPlan(planView,plan,updateCount);
+    updateCount();
+    planView.append(next,back);
+    el('import-status').textContent='Review before searching';
+    next.scrollIntoView({block:'nearest'});
+    return new Promise(resolve=>{
+      const cancel=()=>resolve(false);
+      signal.addEventListener('abort',cancel,{once:true});
+      back.onclick=cancel;
+      next.onclick=()=>{
+        if(next.disabled||signal.aborted)return;
+        const summary=cuePlans.approve(plan);
+        const warning=settings.updatePrivacy?' Apply '+settings.privacy+' visibility to the existing playlist.':'';
+        if(!confirm((warning?summary.replace('Preserve all existing tracks and visibility.','Keep existing tracks.'):summary)+warning))return;
+        signal.removeEventListener('abort',cancel);
+        resolve(true);
+      };
+    });
+  }
   stop.onclick = () => {
     if (abort && confirm('Stop after the current action? Songs already added will remain on ' + playerName + '.')) {
       stop.disabled = true;
@@ -208,23 +250,29 @@ function mountPlaylistCreator(root, {service} = {}) {
     if (token) return;
     message('');
     update();
-    if (!parsed) { message(parseError); return; }
+    if(/"(?:mode|schemaVersion|target|playlists|transfers|tracks|playlistName)"\s*:/i.test(field.value) || /^\s*[^,\n]+\s+[-–—]\s+[^,\n]+\s*$/m.test(field.value) || !parsed || /^\s*\[Playlist\s*:/im.test(field.value) || /"playlists?"\s*:|"transfers"\s*:|"(?:songs|tracks)"\s*:\s*\[/i.test(field.value)&&/^\s*\[/.test(field.value)){
+      if(field.value.trim()){toStudio();return}
+      message(parseError);return;
+    }
     const {input, spans} = parsed;
     if (!input.albumName.trim()) {
       message(first.checked ? 'Enter the playlist name in the first row.' : 'Enter the album / playlist name before importing.');
       if (!first.checked) nameField.focus();
       return;
     }
-    const settings = options?.read();
-    const prompt = service ? service.prompt(input, settings) :
-      'Import ' + input.songs.length + ' song(s) into “' + input.albumName + '” on Amazon Music? If this playlist already exists, it may become public. Anyone could see it.';
-    if (!confirm(prompt)) return;
-    // Reserve the same-origin verification tab during the button's user gesture.
-    const verifier = window.open('about:blank', '_blank');
-    if (!verifier) { message('Allow one verification tab for ' + playerName + ', then import again.'); return; }
-    token = crypto.randomUUID();
-    const source = field.value;
-    verifier.name = (service?.verifierPrefix || 'amazonMusicVerifier-') + token;
+    const settings = options?.read()||{privacy:el('am-privacy').value};
+    let group;
+    try{group=cueFormats.group({name:input.albumName,songs:input.songs,target:{provider:cuePlayer.id,newVisibility:settings.privacy}})}
+    catch(e){message(e.message);return}
+    const policy=cuePlans.policyFor(group);
+    group.songs=cuePlans.normalizeLinks(group.songs,policy);
+    if(group.songs.every(s=>s.invalid)){message(group.songs[0].invalid);return;}
+    let verifier;
+    token=crypto.randomUUID();
+    try{verifier=cuePlans.helper(token)}catch(e){token=null;message(e.message);return}
+    planView.hidden=true;
+    const source=field.value;
+    el('am-privacy').disabled=true;
     abort = new AbortController();
     stop.hidden = false; stop.disabled = false; options?.lock(true);
     el('import-status').parentElement.dataset.active = 'true';
@@ -240,21 +288,47 @@ function mountPlaylistCreator(root, {service} = {}) {
       showDestination(null);
       const draftId = await playlistFailures.draftId(source, input);
       const importer = service?.run || importAmazonMusicPlaylist;
-      const report = await importer(input, {...settings, verifier, draftId, textInput: !json, signal: abort.signal, onProgress(p) {
+      el('import-status').textContent='Reading destination…';
+      cuePlans.note('Info','Check destination',{count:input.songs.length});
+      const plan=await cuePlans.inspect(group,{verifier,signal:abort.signal,onProgress:p=>{el('import-status').textContent=p.phase;}});
+      cuePlans.close(verifier);
+      abort.signal.throwIfAborted();
+      showDestination(plan.binding.url);
+      cuePlans.note('Info','Review',{count:plan.rows.length,missing:plan.rows.filter(r=>r.status==='Missing').length});
+      if(!await decision(plan,settings,abort.signal)){
+        el('import-status').textContent='No changes made';return;
+      }
+      abort.signal.throwIfAborted();
+      verifier=cuePlans.helper(token);
+      const selected=plan.rows.flatMap((r,i)=>r.selected||r.status==='Already present'||(r.status==='Duplicate'&&plan.rows.some(x=>(x.selected||x.status==='Already present')&&cueMatch.identity(r.song)===cueMatch.identity(x.song)))?[i]:[]);
+      planView.hidden=true;
+      cuePlans.note('Info','Approved playlist',{count:plan.rows.filter(r=>r.selected).length});
+      const prepared=cuePlans.input(group);
+      const report = await importer(prepared, {...settings, policy,binding:plan.binding,selected,intent:cuePlans.intent,verifier, draftId, textInput: !json, signal: abort.signal, onProgress(p) {
         clearCurrent = p.clearLog;
-        showLog(p.log, p.runId);
+        if(cuePlans.level()!=='Off')showLog(p.log, p.runId);
         runProgress(el('import-progress'), el('import-percent'), p.summary.processed, p.summary.requested);
         highlight(source, spans[p.activeIndex - 1]);
         el('import-status').textContent = p.phase + ' · ' + p.summary.verified + '/' +
           (p.summary.requested - p.summary.duplicateInputs) + ' verified · ' + p.summary.submitted + ' submitted';
       }});
+      if(report.url)cuePlans.reconcile(report.url,(report.rows||report.songs||[]).filter(r=>r.verified));
+      cuePlans.note(report.error?'Error':'Info','Import finished',{matched:report.summary?.verified});
       showDestination(report.url);
       showReview(report.failures);
       if (report.error) message(report.error);
     } catch (e) {
       message(e.message);
+      cuePlans.note('Error','Check or import stopped',{reasonCode:e.name});
+      if(!logArea.value&&cuePlans.level()!=='Off'){
+        const detail={run:token,playlist:input.albumName,error:e.message,requested:input.songs.length,verified:0,processed:0,submitted:0,finished:true,stillUnverified:[],failureReportVersion:1};
+        const log=playerName+' · '+input.albumName+'\n'+JSON.stringify(detail)+'\n'+e.message;
+        cueSession.setItem('amazonMusic.import.latest',log);showLog(log,token);
+      }
       el('import-status').textContent = 'Import stopped';
     } finally {
+      el('am-privacy').disabled=false;
+      planView.hidden=true;
       if (claimed) {
         try { await request('release', token); } catch (e) { console.warn('[Playlist creator]', e.message); }
       }

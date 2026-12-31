@@ -15,10 +15,10 @@ import shutil
 import sys
 from urllib.parse import urlparse, parse_qs
 from playwright.sync_api import sync_playwright
-from youtube_harness import BOOT, ORIGIN, STYLE, src, worker
+from youtube_harness import approve_review, BOOT, ORIGIN, STYLE, src, worker
 
 NAME, LIST = 'Example list', 'PLdemo'
-SONGS = [dict(title='Test '+str(i),artist='Artist',video='V'+str(i).zfill(10)) for i in range(4)]
+SONGS = [dict(title='Test '+str(i),artist='Artist',video='V'+str(i).zfill(10)) for i in range(int(os.getenv('CUE_SYNTHETIC_ROWS','4')))]
 BOX = '''<ytmusic-search-box role="search"><div class="search-container" aria-label="Search">
   <div class="search-box"><yt-icon-button class="search-button"><button id="button" aria-label="Initiate search">Go</button></yt-icon-button>
   <input id="input" autocomplete="off" aria-controls="suggestion-list" role="combobox">
@@ -233,79 +233,81 @@ def respond(route):
                   headers={'Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-eval'"})
 
 
-with sync_playwright() as pw:
-    browser=pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH') or shutil.which('chromium'),args=['--no-sandbox'])
-    for mode in os.environ.get('CUE_SEARCH_CASES','batch,blocked,enter,stale,full-load,first,lazy,reused,tap,button,keypress,retry,assist,filter,filter-other').split(','):
-        songs=SONGS if mode in ('batch','retry') else SONGS[:2] if mode in ('blocked','reused') else SONGS[:1]
-        if mode=='retry' and not os.getenv('CUE_REPLAY_LOG'):
-            songs=[dict(s,existing=i==1,miss=i==2) for i,s in enumerate(songs)]
-        if mode=='keypress':
-            songs=[dict(songs[0],title='नमस्ते + Café & Music',artist='An Artist')]
-        context=browser.new_context(service_workers='block',viewport={'width':1600,'height':1800})
-        context.route('**/*',respond)
-        errors=[]
-        context.on('page',lambda tab:tab.on('pageerror',lambda e:errors.append(str(e))))
-        data=dict(mode=mode,songs=songs,menu=MENU,chooser=CHOOSER,name=NAME,list=LIST)
-        context.add_init_script("document.addEventListener('DOMContentLoaded',()=>("+INIT+")("+json.dumps(data)+"));")
-        page=context.new_page()
-        page.goto(ORIGIN+'/')
-        assert page.evaluate(BOOT,[worker,src])['open']
-        page.evaluate("""([name,songs])=>{
-            $('playlists-tab').click();fill('playlist-name',name);
-            fill('playlist-json',JSON.stringify(songs));$('import').click();
-        }""",[NAME,songs])
-        if mode=='assist':
-            # Simulate a user only when the site's handlers ignore synthetic events.
-            page.wait_for_function("$('import-log').value.includes('Waiting for Enter')",timeout=15000)
-            helper=context.pages[-1]
-            assert helper.locator('[role=status]').filter(has_text='Press Enter').is_visible()
-            helper.keyboard.press('Enter')
-            page.wait_for_function("$('import-log').value.includes('Waiting for the highlighted')",timeout=10000)
-            helper.locator('ytmusic-search-page button[aria-label="Action menu"]').click()
-        for _ in range(35+len(songs)*5):
-            if not page.evaluate("$('import').disabled"):break
-            page.wait_for_timeout(1000)
-            if _%12==11:
-                print(mode,'after',_+1,'seconds, saves',page.evaluate("JSON.parse(localStorage.saved||'[]').length"),flush=True)
-        log=page.evaluate("$('import-log').value")
-        assert not errors,errors
-        report=json.loads(log.splitlines()[1])
-        trace=page.evaluate("JSON.parse(localStorage.trace||'[]')")
-        events=lambda k:[s for t,s in trace if t==k]
-        expected=[s['video'] for s in songs]
-        queries=[' '.join(filter(None,[s['title'],s['artist']])) for s in songs]
-        existing=0
-        if mode=='retry':
-            expected=[s['video'] for s in songs if not s['existing'] and not s['miss']]
-            queries=[term for q,s in zip(queries,songs) if not s['existing']
-                     for term in ([q,s['title']] if s['miss'] and q!=s['title'] else [q])]
-            existing=sum(s['existing'] for s in songs)
-            assert len(events('tap'))==len(expected),(log[-1200:],trace[-8:])
-            assert [r['index'] for r in report['stillUnverified']]==[i for i,s in enumerate(songs,1) if s['miss']]
-        if mode=='blocked':expected=expected[1:]
-        if mode=='stale':
-            expected=[]
-            if songs[0]['artist']:queries.append(songs[0]['title'])
-        if mode.startswith('filter'):
-            assert events('filter')==[0]
-            if mode=='filter-other':expected=[]
-        if mode=='first':assert not events('filter') and not events('scroll') and 'initially loaded results' in log
-        if mode=='lazy':assert len(events('scroll'))==1 and 'after 1 scroll' in log,trace[-10:]
-        if mode=='reused':assert events('reused')==[1]
-        if mode=='tap':assert events('tap')==[0] and not events('context')
-        assert report['finished'] and not report['error'] and report['processed']==len(songs),log[-1600:]
-        assert report['verified']==len(expected)+existing and report['submitted']==len(expected),(log[-1600:],trace[-8:])
-        assert events('submit')==queries,(trace[-8:],log[-950:])
-        assert events('input')==[q[:n] for q in queries for n in range(1,len(q)+1)],trace[-12:]
-        assert events('save')==events('picker')==expected,trace[-8:]
-        if mode=='batch':assert events('context')==[0] and not events('url')
-        assert events('url')==(queries if mode=='full-load' else [])
-        if mode=='blocked':
-            assert len(report['stillUnverified'])==1 and report['stillUnverified'][0]['index']==1
-            assert 'No playlist selection' in report['stillUnverified'][0]['reason']
-            page.evaluate("$('prepare-retry').click()")
-            retry=list(csv.reader(page.evaluate("$('playlist-json').value").splitlines()))
-            assert retry==[['Song','Artist','Year'],[songs[0]['title'],songs[0]['artist'],'']]
-        print('PASS',mode,len(songs),'rows,',len(queries),'typed searches,',existing,'existing,',len(expected),'saved once and verified,',len(report['stillUnverified']),'unresolved',flush=True)
-        context.close()
-    browser.close()
+if __name__ == '__main__':
+    with sync_playwright() as pw:
+        browser=pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH') or shutil.which('chromium'),args=['--no-sandbox'])
+        for mode in os.environ.get('CUE_SEARCH_CASES','batch,blocked,enter,stale,full-load,first,lazy,reused,tap,button,keypress,retry,assist,filter,filter-other').split(','):
+            songs=SONGS if mode in ('batch','retry') else SONGS[:2] if mode in ('blocked','reused') else SONGS[:1]
+            if mode=='retry' and not os.getenv('CUE_REPLAY_LOG'):
+                songs=[dict(s,existing=i==1,miss=i==2) for i,s in enumerate(songs)]
+            if mode=='keypress':
+                songs=[dict(songs[0],title='नमस्ते + Café & Music',artist='An Artist')]
+            context=browser.new_context(service_workers='block',viewport={'width':1600,'height':1800})
+            context.route('**/*',respond)
+            errors=[]
+            context.on('page',lambda tab:tab.on('pageerror',lambda e:errors.append(str(e))))
+            data=dict(mode=mode,songs=songs,menu=MENU,chooser=CHOOSER,name=NAME,list=LIST)
+            context.add_init_script("document.addEventListener('DOMContentLoaded',()=>("+INIT+")("+json.dumps(data)+"));")
+            page=context.new_page()
+            page.goto(ORIGIN+'/')
+            assert page.evaluate(BOOT,[worker,src])['open']
+            page.evaluate("""([name,songs])=>{
+                $('playlists-tab').click();fill('playlist-name',name);
+                fill('playlist-json',JSON.stringify(songs));$('import').click();
+            }""",[NAME,songs])
+            approve_review(page)
+            if mode=='assist':
+                # Simulate a user only when the site's handlers ignore synthetic events.
+                page.wait_for_function("$('import-log').value.includes('Waiting for Enter')",timeout=15000)
+                helper=context.pages[-1]
+                assert helper.locator('[role=status]').filter(has_text='Press Enter').is_visible()
+                helper.keyboard.press('Enter')
+                page.wait_for_function("$('import-log').value.includes('Waiting for the highlighted')",timeout=10000)
+                helper.locator('ytmusic-search-page button[aria-label="Action menu"]').click()
+            for _ in range(35+len(songs)*5):
+                if not page.evaluate("$('import').disabled"):break
+                page.wait_for_timeout(1000)
+                if _%12==11:
+                    print(mode,'after',_+1,'seconds, saves',page.evaluate("JSON.parse(localStorage.saved||'[]').length"),flush=True)
+            log=page.evaluate("$('import-log').value")
+            assert not errors,errors
+            report=json.loads(log.splitlines()[1])
+            trace=page.evaluate("JSON.parse(localStorage.trace||'[]')")
+            events=lambda k:[s for t,s in trace if t==k]
+            expected=[s['video'] for s in songs]
+            queries=[' '.join(filter(None,[s['title'],s['artist']])) for s in songs]
+            existing=0
+            if mode=='retry':
+                expected=[s['video'] for s in songs if not s['existing'] and not s['miss']]
+                queries=[term for q,s in zip(queries,songs) if not s['existing']
+                         for term in ([q,s['title']] if s['miss'] and q!=s['title'] else [q])]
+                existing=sum(s['existing'] for s in songs)
+                assert len(events('tap'))==len(expected),(log[-1200:],trace[-8:])
+                assert [r['index'] for r in report['stillUnverified']]==[i for i,s in enumerate(songs,1) if s['miss']]
+            if mode=='blocked':expected=expected[1:]
+            if mode=='stale':
+                expected=[]
+                if songs[0]['artist']:queries.append(songs[0]['title'])
+            if mode.startswith('filter'):
+                assert events('filter')==[0]
+                if mode=='filter-other':expected=[]
+            if mode=='first':assert not events('filter') and not events('scroll') and 'initially loaded results' in log
+            if mode=='lazy':assert len(events('scroll'))==1 and 'after 1 scroll' in log,trace[-10:]
+            if mode=='reused':assert events('reused')==[1]
+            if mode=='tap':assert events('tap')==[0] and not events('context')
+            assert report['finished'] and not report['error'] and report['processed']==len(songs),log[-1600:]
+            assert report['verified']==len(expected)+existing and report['submitted']==len(expected),(log[-1600:],trace[-8:])
+            assert events('submit')==queries,(trace[-8:],log[-950:])
+            assert events('input')==[q[:n] for q in queries for n in range(1,len(q)+1)],trace[-12:]
+            assert events('save')==events('picker')==expected,trace[-8:]
+            if mode=='batch':assert events('context')==[0] and not events('url')
+            assert events('url')==(queries if mode=='full-load' else [])
+            if mode=='blocked':
+                assert len(report['stillUnverified'])==1 and report['stillUnverified'][0]['index']==1
+                assert 'No playlist selection' in report['stillUnverified'][0]['reason']
+                page.evaluate("$('prepare-retry').click()")
+                retry=list(csv.reader(page.evaluate("$('playlist-json').value").splitlines()))
+                assert retry==[['Song','Artist','Year'],[songs[0]['title'],songs[0]['artist'],'']]
+            print('PASS',mode,len(songs),'rows,',len(queries),'typed searches,',existing,'existing,',len(expected),'saved once and verified,',len(report['stillUnverified']),'unresolved',flush=True)
+            context.close()
+        browser.close()

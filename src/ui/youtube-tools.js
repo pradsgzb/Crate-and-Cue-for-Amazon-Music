@@ -9,7 +9,7 @@ const youtubePlaylistService = {
   setup(root) {
     const $ = (id) => root.querySelector('#' + id);
     $('playlist-name').placeholder = 'Name on YouTube Music';
-    $('import').textContent = 'Import playlist';
+    $('import').textContent = 'Check playlist';
     $('playlist-format').textContent =
       'Paste songs with optional artist and year, a spreadsheet, a Markdown table or playlist JSON.';
     $('public-note').textContent =
@@ -32,9 +32,7 @@ const youtubePlaylistService = {
       update = $('yt-update'),
       description = $('yt-desc');
     const refresh = () => {
-      $('import').textContent = update.checked
-        ? 'Import as ' + privacy.value + ' playlist'
-        : 'Import playlist';
+      $('import').textContent = 'Check playlist';
     };
     privacy.onchange = update.onchange = refresh;
     return {
@@ -88,7 +86,12 @@ const youtubePlaylistService = {
             const r = CueBatch.parse(s);
             return { songName: r.title, artistName: r.artist, year: r.year };
           }
-          return { songName: s?.songName ?? s?.title, artistName: s?.artistName ?? s?.artist, year: s?.year };
+          return {
+            ...s,
+            songName: s?.songName ?? s?.title,
+            artistName: s?.artistName ?? s?.artist ?? s?.artists?.join?.(', '),
+            year: s?.year,
+          };
         });
         const spans = musicArraySpans(source.body, array ? undefined : 'songs').map((pair) =>
           pair.map((i) => i + source.start)

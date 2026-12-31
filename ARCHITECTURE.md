@@ -1,10 +1,10 @@
-# Crate & Cue 1.2.4
+# Crate & Cue 2.0.0
 
 ## Native composition and boundaries
 
 `app.js` is the native composition root. It selects feature descriptors using provider capabilities, and `panel.js` mounts them directly inside the closed shadow root. `src/` contains the shared metadata/action adapter registry, scanning/export, batch and appearance modules. `build-release.cjs` generates the four runtime bundles loaded before `app.js`. No installer or DOM-discovery integration is used. Existing Amazon action modules remain compatibility implementations. See the current `README.md` for the supported capabilities and clean installation.
 
-The Chrome action determines whether to open the player panel or the extension guide. A list of exact HTTPS origins selects the adapter. The panel opens inside a closed shadow root in Chrome's isolated content-script world. A closed root reduces accidental access and CSS collisions. It is not a security boundary against the host page. Never ask users to enter passwords or tokens in the panel.
+The toolbar targets an allowlisted HTTPS player or, through a deliberate toolbar click, a temporary read-only reader on other HTTP(S) pages. Restricted pages fall back to the user guide. The worker accepts workspace messages only from a known top-level player origin.
 
 | Component | Responsibility |
 | --- | --- |
@@ -14,9 +14,11 @@ The Chrome action determines whether to open the player panel or the extension g
 | `providers/apple.js` | On a user's click, request up to eight album or song suggestions from the Apple Search API. Restrict caller, type and hostname. Discard artwork and previews. |
 | `panel.js`, `ui/theme.js`, `ui/docking.js` | One panel with a service-specific palette, the player's computed font family and local fallbacks, keyboard movement, free positioning, snapping, minimize and restorable panes. |
 | `collector.js`, `album-page.js`, `features/albums/` | Shared album controller, candidate review and saved jobs. Amazon and YouTube implement separate search and detail readers. The free-text parser and labels are also used by guided queues. |
-| `features/playlists/` | Shared creator, input parsing, highlights and retries. The Amazon importer and diagnostics remain specific to Amazon. |
+| `features/playlists/` | Shared creator, Amazon reader and writer, highlights and retries. Both native players expose read-only inspection, optional catalog resolution, and approved execution. |
 | `features/youtube/workflows.js` | Generated YouTube album reader, playlist importer and controls. Loaded only on YouTube Music in the full build. |
-| `connected/` | Optional publisher builds. The worker stages validated same-service track links. An extension page reviews them and handles provider authorization and writes. Tokens never go to a content script. |
+| `features/studio/` | Input normalization, recording evidence, read-only planning, rendering, diagnostics, guided discovery and orchestration. No site-specific write selector lives in the comparison engine. |
+| `core/studio-worker.js` | Local XLS / XLSX conversion via the vendored SheetJS script. An allowlisted metadata handoff is scoped to a newly reserved destination tab, origin and 30-minute lifetime. |
+| `connected/` | Optional publisher builds. The worker stages validated links for a separate provider authorization and review page. |
 | `scripts/package.py` | Builds an allowlisted ZIP. Excludes tests, documentation, development utilities and unconfigured account integrations. |
 
 ## Adding a source
@@ -30,8 +32,8 @@ The Chrome action determines whether to open the player panel or the extension g
 
 | Output | Account writes | Required setup |
 | --- | --- | --- |
-| Store | None. The user saves links and makes changes in the player. | Build with `--guided-amazon`. Use the supplied Store listing and privacy notice. |
-| Full | Amazon public imports and YouTube native imports after a visibility and destination prompt. | Default source build. Validate with an authorized test account. Review Amazon permissions before distribution. |
+| Guided | Manual saves and guided queues. | Build with `--guided-amazon` and use copy that describes guided saves. |
+| Full | Amazon and YouTube native imports after a destination scan and explicit review. | Default source build. Test with owner-authorized accounts before publication. |
 | Connected | Optional Spotify or YouTube private playlist creation from selected track links. | Separate publisher registration, production approval, revised disclosures, authorization tests and a new build. |
 
 Chrome's tab-specific session area contains draft text and progress. The worker removes those keys when a tab closes. Chrome clears session storage on extension reload and browser restart. Persistent extension storage holds layout settings and, for Amazon and YouTube automation, album drafts, jobs and history. Clearing data acts on the current origin and this tab. Older copies left in the music website's own storage are not silently imported. Different marketplaces and different player tabs stay separate.

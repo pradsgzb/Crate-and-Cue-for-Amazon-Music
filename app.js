@@ -35,6 +35,7 @@ function workspaceFeatures(source) {
   }
   if (adapter && globalThis.CuePageExportView) features.push({id:'export',label:'Page Export',embedded:true,
     mount:root=>CuePageExportView.mount(root)});
+  features.push({id:'studio',label:'Studio',embedded:true,mount:root=>cueStudio.mount(root,source,adapter)});
   return {features,adapter};
 }
 function preparePanel() {
@@ -44,6 +45,7 @@ function preparePanel() {
   return musicPanel;
 }
 const cueReady=cueStorage.load().then(()=>{
+  if(cueSession.getItem('studio.inbox')){preparePanel().open(true);musicPanel.select('studio');return;}
   if(cueSession.getItem('panel.open')==='yes'||cueSession.getItem('amazonMusic.tools.albumRun'))preparePanel();
 });
 chrome.runtime.onMessage.addListener((msg,sender,reply)=>{

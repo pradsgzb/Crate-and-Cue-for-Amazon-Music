@@ -1,8 +1,11 @@
 NAME
 Crate & Cue – Album Finder & Playlist Builder
 
+TAGLINE
+Bring your playlists along. Add only what’s missing.
+
 SUMMARY
-Find album links and build local playlists from text on Amazon Music, Spotify, Apple Music, YouTube Music and JioSaavn.
+Compare playlists, import CSV or Excel files and copy missing tracks between Amazon Music and YouTube Music.
 
 CATEGORY
 Entertainment
@@ -12,32 +15,23 @@ English
 
 DETAILED DESCRIPTION
 
-Turn a list of songs or albums into a collection of links you can open again. Crate & Cue keeps your place while you search, compare editions and save the recordings you want.
+You’ve already saved half the songs for the party. Paste the requests into Crate & Cue and see which ones are still missing before you start searching.
 
-Paste one search per line. A title is enough. Add an artist, a year or both when you want a specific recording. “Thanda Thanda Pani, Baba Sehgal” stays together as one search.
+Keep the playlist you built
+Open a saved playlist in Amazon Music or YouTube Music and send a copy to the other player. Review the destination and choose the tracks to add. Your original playlist stays intact.
 
-HOW IT WORKS
+Find the recording you remember
+Compare artist credits, titles, editions and available release details. Check the evidence when two recordings look alike, skip a track or correct a title before saving.
 
-1. Open Amazon Music (India or US), Spotify, Apple Music, YouTube Music or JioSaavn in Chrome.
-2. Click Crate & Cue and choose Album URLs or Playlist builder.
-3. Paste your list and build a queue. Start with full links if you already have them.
-4. Search the selected row in the player. Open a result and save the current page, or paste a full share link.
-5. Copy clean links, export a CSV or save a local HTML playlist that opens songs in the player.
+Plan a whole evening
+Give the ceremony, dinner and dancing their own playlists. Paste a list, import a CSV or Excel workbook, or bring several playlists together in one batch. Compare two local lists without running any searches.
 
-BUILT FOR LONG LISTS
+See what made it
+Review verified additions, export a comparison report and prepare unresolved songs for another pass. Save a batch on this device to use it again.
 
-• Skip duplicates and keep the original order.
-• See which links are saved, skipped or still pending.
-• Find a release in the Apple catalog on request.
-• Move the panel, resize it, minimize it or dock it to the left, right or bottom.
-• Pick up where you left off as you browse the same player tab.
+More ways to organize music
+Collect album links, explore editions and build a queue of songs. Spotify, Apple Music and JioSaavn use guided searches and manual saves. On other sites, click the toolbar icon to try a read-only playlist preview. Some sites require a file export.
 
-YOUR MUSIC, YOUR CHOICES
+Crate & Cue works with compatible desktop web players. Sign in to the player you want to use. Your chosen service receives your searches and approved playlist changes. Catalog availability, account permissions and website layouts can affect results. This extension transfers playlist information only. It does not copy audio files.
 
-You choose each recording. The playlist is a local collection of links. To add songs to your streaming account, use the player’s own playlist menu. Availability depends on your region, account and the service. The extension does not download audio.
-
-The panel uses the supported site address to choose its controls and theme. Drafts and links stay in Chrome during your tab session. A search sends that row to the selected player. Optional Apple catalog requests go to Apple. Export your work before closing the tab.
-
-No advertising or analytics. Support on PayPal is optional and unlocks no extra features.
-
-Crate & Cue is an independent extension. The named music services do not sponsor or endorse it.
+Crate & Cue is an independent extension and is unaffiliated with the music services listed above.

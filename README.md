@@ -1,18 +1,84 @@
 # Crate & Cue — Album Finder & Playlist Builder
 
-**Version 1.2.4 · Amazon Music and YouTube Music**
+**Version 2.0.0 · Playlist Studio**
 
-Collect album links, import songs into a playlist and export music metadata from the desktop web player. Amazon Music and YouTube Music now share the same four tabs, input controls, progress displays and recovery tools. The extension uses the signed-in player's controls. It does not download audio.
+Build a playlist from text or a spreadsheet, compare it with a saved playlist, or copy tracks across services. The extension checks what is already saved before it searches for anything.
 
 ## Install or upgrade
 
 1. Copy any important results, logs and queues before reloading. Keep a backup of the existing extension folder. Uninstalling can remove saved history. Reloading clears Chrome session data.
-2. For the **1.2.3 → 1.2.4 patch**, extract the changed files into your existing extension root, beside `manifest.json`. Keep folder paths and overwrite matching files. The patch relies on the unchanged files from 1.2.3. The runtime bundles are included, so no build is required.
+2. For the **1.2.4 → 2.0.0 patch**, extract the ZIP into the existing extension folder containing `manifest.json`. Preserve the folders and replace matching files. The patch depends on the other 1.2.4 files.
 3. For an existing unpacked installation, replace its files in the same folder and click **Reload** on its card in `chrome://extensions/`. For a new installation, enable **Developer mode**, click **Load unpacked** and select the folder containing `manifest.json`. Disable other copies.
-4. Verify version **1.2.4**. Refresh all open music tabs. Open [YouTube Music](https://music.youtube.com/) in English and click the toolbar icon or press **Alt+Shift+M**.
-5. Look for **Album URLs**, **Playlist creator**, **Link queue** and **Page Export**. A playlist page opens Page Export initially. Select Playlist creator to import songs.
+4. Verify version **2.0.0**. Review the new `scripting` permission for the on-demand page reader. Refresh every open player tab. Open the extension on the English desktop web player with **Alt+Shift+M**.
+5. Choose **Playlist creator** or **Studio**. On a playlist page, **Page Export** may open first.
 
-New YouTube Music playlists default to **Public**. Select **Private** if you want a private test playlist. Native UI changes, alternate languages and account-specific layouts can affect recognition. No new Chrome permissions, publisher API keys or OAuth setup are required.
+The original YouTube Music creator defaults to **Public**. Studio defaults to **Private**. Select **Private** if you want a private test playlist. Native UI changes, alternate languages and account-specific layouts can affect recognition. The native workflows use the signed-in web player without separate API keys or OAuth setup.
+
+## Playlist Studio
+
+Use **Playlist creator → Check playlist** for one list. Choose **Studio** for batches, spreadsheets, comparisons, cross-service copies and diagnostics. A read-only comparison checks the destination before any song search, playlist creation, visibility change or save.
+
+| Workflow | What happens |
+| --- | --- |
+| Add missing tracks | Read each destination. Review existing, missing, duplicate and uncertain tracks. Choose **Find recordings** for a separate lookup pass, or **Approve & save** to search and add selected rows. |
+| Compare only | Read the destination without searching or changing it. Export the result as CSV, JSON or Excel. |
+| Compare local lists | Load a desired list, then paste or upload a destination list. There are no player lookups. This compares only the supplied inventories. |
+| Create new copies | Require a fresh name. An existing name blocks creation. |
+| Transfer playlists | Freeze a source snapshot. Choose groups and a target player. The extension opens a separate tab with an editable draft. It leaves the source unchanged. |
+
+### Copy between services
+
+1. Open a saved playlist on Amazon Music or YouTube Music. Select **Studio → Read open playlist** and wait for the track count. If the list contains suggestions, check that they are absent from the snapshot.
+2. Select **Transfer playlists**, choose the destination and click **Open transfer in new tab**. Each transfer copies recording information. Music files, account access, likes, comments, followers and artwork stay with the source.
+3. In the target tab, verify the account, playlist name and market under **Destination & tracks**. Choose a new name to create a copy. Paste a target playlist URL to bind a specific existing destination. An explicit link must match its title. The target service can have a different catalog or edition.
+4. Select **Check destinations**. Review every group. Missing means absent from the readable list. Availability in the target catalog still requires a search. Review rows stay unselected. An artist-free title requires an explicit choice and a unique exact title before saving.
+5. Use **Find recordings** to preview possible matches. Open **Match evidence** to review available metadata and alternatives. Use **Approve & save** to apply the checked tracks, then review verified results. Repeat the transfer from the same source tab for a second destination.
+6. **Export original destinations** saves a local metadata backup for nonempty inventories read during comparison. It cannot undo changes to an account. Existing songs stay in place. The service controls final ordering and may put new songs at the top.
+
+| Player | Source | Destination |
+| --- | --- | --- |
+| Amazon Music India and US | Saved playlist scan | Native creation and additions with review |
+| YouTube Music | Saved shelf scan | Native creation and additions with review |
+| Spotify, Apple Music and JioSaavn | Visible rows when identifiable, or a file | Guided queue and manual saves. Use **Create new copies → New list in Link queue** when there is no open destination. |
+| Other web players | Click the toolbar icon for a read-only preview. Try custom row, title and artist selectors or import a file. | Use the JSON export and a supported player. Account actions on unknown sites are disabled. |
+
+### Enter one or many lists
+
+Paste text, choose several files or drag them to **Studio**. Set a playlist name for ungrouped text. Select **Add to batch**. For dash-separated pairs choose the title or artist order explicitly. Column names, a header skip option and the CSV, Excel and JSON templates are under **Format, columns & templates**. A saved column mapping applies to later files until reset.
+
+```text
+[Playlist: Morning]
+"Rain, Again", Asha Vale, 2021
+First Light, Asha Vale
+
+[Playlist: Evening]
+City Rain, Mira Rao
+```
+
+```json
+[
+  {"playlistName": "Morning", "songs": ["First Light", {"title": "City Rain", "artist": "Mira Rao"}]},
+  {"name": "Evening", "tracks": [{"title": "City Rain", "artists": ["Mira Rao"]}]}
+]
+```
+
+- Accepts TXT, Markdown tables, CSV, TSV, JSON, XLS and XLSX. Use plain values and text-formatted IDs. The local workbook parser rejects detected formulas. Files are limited to 8 MiB each. A playlist can have up to 10,000 rows. Split larger jobs into batches.
+- Use one Excel sheet per playlist, a **Playlist** column, or the **Playlists** and **Tracks** template linked by **PlaylistKey**. Optional columns include Artist, Album, Year, Duration, Position, Language, ISRC, TrackURL and Version. Duration accepts seconds or a clock time. Set **Position** on every row to sort by it.
+- JSON accepts the original `albumName` and `songs` format, a song array with a supplied name, and `{"schemaVersion":2,"playlists":[...]}`. Each playlist can include `key`, `description`, `mode` and `target` with `provider`, `market`, `playlistId` or `playlistUrl`, `ifMissing` set to `stop` or `create`, and `newVisibility`. Use `amazon` with `in` or `com`, or `youtube`. Use one destination service and market per native run. Transfer selected groups separately for other services.
+- A version 2 `transfers` array can reference a previously loaded source through `source.fileKey` or an already captured `source.playlistUrl`. A **Transfers** sheet accepts TransferKey, SourceProvider, SourcePlaylistURL, SourceFileKey, TargetProvider, TargetMarket, TargetPlaylistURL, TargetName, Mode and NewVisibility. Capture or load the referenced source first. The tool does not open arbitrary spreadsheet paths.
+- Edit tracks under **Destination & tracks**. **Edit** opens the full group as JSON, including rows beyond the first 80. **Move up** changes batch order. **Merge groups** requires confirmation. Each destination skips repeated requests independently. Join groups with the same name or give them distinct names.
+- New Studio playlists default to **Private**. Use **Defaults & saved batches** to retain site-specific settings and named batches on this device. **Restore draft** restores the current tab's last batch. After restoring, always check destinations again.
+
+### Matching, controls and diagnostics
+
+Matching uses recording IDs within a service and market, ISRC where supplied, normalized Unicode titles, full artist names, edition, duration, album and year. Scores give title 50, artist 30, version 8, duration 5, album 4 and year 3 points, normalized for supplied fields. Balanced mode requires 94 points out of 100, at least 90% evidence coverage, a lead of 8 points and corroboration for approximate titles. Strict mode requires exact supplied evidence or a verified identifier. Missing requested years, competing recordings and conflicting versions can require manual review.
+
+**Pause** takes effect between tracks. **Stop** cancels further work. A save already sent can still complete. If a tab was closed or an attempt was interrupted, restore the batch or open a saved plan, check the destination and review unresolved saves. **Prepare unresolved** keeps unfinished rows for another check. Confirm the destination before retrying. For ordinary group errors, choose whether to continue independent groups. A login, lost tab or unexpected navigation can stop the run.
+
+**Runs & logs** provides Off, Error, Warn, Info, Debug and Trace. Use **Test page readers** to inspect selector counts, **Refresh** to view events and **Export diagnostics** to download the most recent 400 structured events without titles or account links. Diagnostic levels apply to the Studio event stream. Off also suppresses new detailed playlist logs. Creator logs, backups and result exports may contain titles, artists, IDs and playlist links. Inspect those files before sharing.
+
+**Permissions and local files.** The new `scripting` permission works with the existing `activeTab` access when you invoke the generic reader. The manifest adds no new host origins. Workbook data is processed by the packaged SheetJS Community Edition 0.20.3 distribution from `@e965/xlsx`. License details are in `vendor/LICENSE`. Draft handoffs are scoped to the destination tab and origin and expire after 30 minutes if unopened. The selected player receives search terms and approved account actions. No external matching service is required.
+
 
 ## Album URLs
 
@@ -48,7 +114,7 @@ Happy
 "Signed, Sealed, Delivered (I'm Yours)", Stevie Wonder
 ```
 
-3. Choose the visibility and confirm the import. Keep both the original tab and the verification tab open. The confirmation includes the name and the visibility to use if the playlist is missing.
+3. Choose the visibility for a new playlist. Click **Check playlist** and allow the helper tab. It closes after reading. Review the results in the original tab. Approve selected tracks to start the search and save operation in a new helper. Keep both tabs open while it runs.
 4. Watch the highlighted input and **Import log**. **Stop import** prevents further actions. Earlier changes remain in the account.
 5. Open the destination with **Open playlist**. At the end of the log, inspect **Failed or unverified songs**. The editor underlines these entries. **Edit text** lets you correct them. **Prepare retry** loads just those entries and keeps the playlist name. Check the preview before importing again. **View last import log** recovers a report in the same tab.
 
@@ -64,8 +130,8 @@ If YouTube Music stays in the Library, the helper selects **Playlists** unless i
 
 | Service | New playlist | Existing playlist |
 | --- | --- | --- |
-| Amazon Music | Public after confirmation | The existing public importer can make the named playlist public. |
-| YouTube Music | Public by default, with Unlisted and Private options | Retains its visibility unless **Apply visibility to an existing playlist** is selected. |
+| Amazon Music | Private by default, Public available | Keeps existing visibility. |
+| YouTube Music | Public in the original creator, Private in Studio by default. Unlisted is also available. | Preserved unless you explicitly apply a visibility change in Playlist creator. |
 
 To make an existing YouTube Music playlist public, choose **Public**, select **Apply visibility to an existing playlist** and review the confirmation. This can expose all existing songs. Visibility edits require a recognized Edit playlist form. Check the native playlist when the log reports that its visibility is unavailable.
 
@@ -77,8 +143,8 @@ To make an existing YouTube Music playlist public, choose **Public**, select **A
 - If YouTube Music ignores an action, follow the highlighted prompt in the helper tab. Press Enter in the search box or click the highlighted **Action menu** once, then let the importer continue. If the box cannot submit, the import stops. Stale results are skipped.
 - The importer checks loaded results first. If needed, it tries the **Songs** filter and up to five incremental scrolls, checking after each. The log reports where it found the match. Playlist membership checks still scan the whole saved list when required.
 - The importer uses **Save to playlist** or the matching recording’s **Action menu**. It can retry the menu on that row, open its context menu, or look for the same recording ID in **Songs**. When available, the IDs from **Start mix** and **View song credits** must agree with the selected song.
-- Matching requires all supplied artist names. Multiple singers can be listed in a different order. Exact titles take priority. A unique longer title with a matching artist can also match across word spacing, Shri/Shree spelling, or a trailing official audio or quoted soundtrack label. Remix, live and cover labels remain significant. Ambiguous variants go to review.
-- The first matching song wins when no year is supplied. A dated search prefers the requested year and excludes conflicting dates. A single matching undated recording may be used on a year-qualified search, with **year unlisted** in the log. Tied undated candidates remain unresolved.
+- The matching engine compares normalized titles and complete credits, including multiple singers in a different order. It distinguishes live, cover and remix versions. Ambiguous results require review.
+- Try **Studio → Find recordings** to review alternatives before saving. A requested year with no matching evidence needs review.
 - Search, native saving and verification take place in a second tab. A submitted song counts as verified only after its recording ID appears on a fresh read of the destination. The importer can repeat a read to allow the page to update. A missing confirmation never triggers a second automatic save. Check the playlist before approving a retry.
 - If a song has no usable Save menu or the chooser never opens, the importer logs the problem, keeps the entry in **Prepare retry** and continues. This applies only before a destination button is clicked. The plugin never repeats a playlist submission automatically.
 - If the destination is ambiguous, the recording changes, or the initial playlist scan appears incomplete, the importer stops and records the problem. If interrupted, review the account, reopen the intended playlist and run the input again. Each run checks existing membership.
@@ -124,7 +190,11 @@ python tests/youtube-search-smoke.py
 python tests/browser-smoke.py
 python tests/album-editions-smoke.py
 python tests/album-edition-fallback-smoke.py
-python scripts/package.py --output dist/Crate-and-Cue-1.2.4-Extension.zip
+python tests/studio-smoke.py
+python tests/transfer-smoke.py
+# Optional 51-song test on a simulated web player, using a POSIX shell
+CUE_SEARCH_CASES=batch CUE_SYNTHETIC_ROWS=51 python tests/youtube-search-smoke.py
+python scripts/package.py --output dist/Crate-and-Cue-2.0.0-Extension.zip
 ```
 
 The Python browser tests need Playwright. Set `CHROMIUM_PATH` to the Chromium executable for all suites. The tests use manifest-ordered code, synthetic pages, intercepted navigation and simulated Chrome storage. They exercise real document changes and popup tabs without sending account requests. The chooser test runs with fictional examples. To replay local HTML, pass the chooser fragment and then a one-track playlist fragment with suggestions as the two file arguments. Native menu handlers and playlist persistence are simulated. The Library test optionally accepts local drawer, section header and contents fragments in that order. The search test can also read a local import log followed by Home, Library, playlist and chooser HTML captures. This optional replay uses lxml and simulates search results and saves. For a retry simulation, supply the original all-unverified input log, set `CUE_REPLAY_LOG` to the subsequent import log and use `CUE_SEARCH_CASES=retry`. This seeds verified memberships and simulates blocked menus and mismatched artists. Account captures stay outside the archive. No live signed-in account or Chrome Web Store deployment was tested for this release.

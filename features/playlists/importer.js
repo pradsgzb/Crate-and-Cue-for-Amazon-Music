@@ -2,8 +2,10 @@
 
 // Adapted from the supplied v4.7 desktop-player importer.
 // The view supplies the input and verification tab after an explicit user action.
-async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress, textInput = false, draftId}) {
+async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress, textInput = false, draftId, inspectOnly = false, resolveOnly = false,
+  privacy: visibility = 'private', binding, policy, boundary, intent, selected}) {
 
+  if (!['private','public'].includes(visibility)) throw Error('Amazon Music supports Private or Public.');
   const $ = (root, selector) => root.querySelector(selector);
   const $$ = (root, selector) => Array.from(root.querySelectorAll(selector));
   const byId = value => '[data-testid="' + value + '"]';
@@ -12,6 +14,7 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress, t
   const songKey = (title, artist) => catalog.key(title, artist);
   function hasSong(members, song) {
     if (song.track && members.has(song.track)) return true;
+    if (policy) return false;
     if (song.year) return false;
     return Boolean(song.artistName && members.has(songKey(song.songName, song.artistName))) ||
       Boolean(knownRelease(song)?.releases.some(release => members.has(release.id))) ||
@@ -53,6 +56,8 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress, t
     };
     try {
       Object.assign(row, playlistInput.songFields(song, index));
+      row.request=song;
+      if(selected&&!selected.includes(index))row.status='excluded';
     } catch (error) {
       row.songName = typeof song?.songName === 'string' ? song.songName.trim() : '';
       row.artistName = typeof song?.artistName === 'string' ? song.artistName.trim() : '';
@@ -372,6 +377,11 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress, t
         // A previously selected ID is binding when reopening the menu or using
         // the destination playlist's own Add songs screen.
         if (expectedId) found = state.candidates.find(c => c.id === expectedId);
+        else if(policy){
+          const ranked=cuePlans.choose(song.request,state.candidates,policy);
+          found=ranked.record;
+          if(ranked.candidates.length||!song.options)song.options=ranked.candidates.map(c=>({...c,record:{...c.record,row:undefined}}));
+        }
         else if (textInput || song.year || !song.artistName) found = catalog.choose(song, state.candidates, mode.includes('year'));
         else found = state.candidates[0];
         const rowsChanged = before.marker !== state.marker || before.signature !== state.signature;
@@ -695,7 +705,7 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress, t
       norm('Add ' + candidate.title), norm('Add ' + candidate.title + ' to playlist'),
       norm('Add ' + song.songName), norm('Add ' + song.songName + ' to playlist')]);
     if (!add) throw new Error('The selected song has no recognized Add control on the playlist page.');
-    beforeSubmit('playlist page', d);
+    await beforeSubmit('playlist page', d);
     click(add);
     await finishAdd(d, song);
   }
@@ -749,7 +759,7 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress, t
     if (targetUrl && linked && !samePlaylist(linked, targetUrl)) {
       throw new RunError('The picker entry has the right title but links to a different playlist. No add was sent.');
     }
-    beforeSubmit('playlist picker', doc);
+    await beforeSubmit('playlist picker', doc);
     click(target);
     await finishAdd(doc, song);
   }
@@ -767,17 +777,19 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress, t
       return labels.length === 1 ? norm(labels[0].textContent) : '';
     };
     const state = await wait(privacy, 'an explicit Public or Private label');
-    if (state === 'private') click(toggle);
-    await wait(() => privacy() === 'public', 'the Public setting');
+    if (state !== visibility) click(toggle);
+    await wait(() => privacy() === visibility, 'the requested visibility');
     const save = await wait(() => {
       const el = $(dialog, '[data-testid$="CreatePlaylist_SaveButton"]');
-      return enabled(el) && field.value === name && privacy() === 'public' && el;
-    }, 'the enabled Save button with the requested name and Public selected');
+      return enabled(el) && field.value === name && privacy() === visibility && el;
+    }, 'the enabled Save button with the requested name and visibility');
     const owner = doc.defaultView;
     markSavePending(true);
+    await cueStorage.flush();
+    if(field.value!==name||privacy()!==visibility)throw Error('Playlist details changed.');
     traceDestination('Save submitted', doc);
     click(save);
-    report.visibility = 'Public selected at creation';
+    report.visibility = visibility + ' selected at creation';
     try {
       await wait(() => owner.document !== doc || !visible(dialog) || playlistOn(doc),
         'the create dialog to close or the playlist to open');
@@ -1180,126 +1192,14 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress, t
           .filter(id => /track|song|metadata|primarytext|horizontalitem/i.test(id)))].slice(0, 12)
       };
     }
+    if(recordings){
+      report.inventory=all;
+      if(report.scanWarning || ['rows unreadable','count differs'].includes(snapshot.coverage))
+        throw Error('Incomplete destination scan. Read the playlist again before continuing.');
+    }
     report.playlistScans.push(snapshot);
     if (report.playlistScans.length > 4) report.playlistScans.splice(1, 1);
     return members;
-  }
-
-  const publicActions = ['make public', 'make playlist public', 'make this playlist public', 'set playlist to public'];
-  const privateActions = ['make private', 'make playlist private', 'make this playlist private', 'set playlist to private'];
-  const privacyControls = 'button,[role="button"],[role="menuitem"],music-button';
-  const controlLabels = el => [el.getAttribute('aria-label'), el.getAttribute('title'), el.textContent].map(norm).filter(Boolean);
-  const privacyAction = (els, labels) => els.find(el => enabled(el) && controlLabels(el).some(v => labels.includes(v)));
-
-  function headerPrivacy(doc, title) {
-    const root = main(doc);
-    const region = title.closest('header,[data-testid*="PageHeader" i],[data-testid*="PlaylistHeader" i]');
-    const trackArea = trackLink + ',a[href*="/artists/"],[role="grid"],[role="table"],[role="row"],' +
-      '[role="listitem"],music-image-row,music-text-row,[primary-text],[data-track-id]';
-    let header = region && !$(region, trackArea) ? region : title;
-    if (header === title) {
-      for (let p = title.parentElement; p && p !== root; p = p.parentElement) {
-        if ($(p, trackArea)) break;
-        header = p;
-      }
-    }
-    const exactLabels = ['more options for ' + norm(name), 'more options for playlist ' + norm(name)];
-    const controls = shown(header, privacyControls);
-    const options = controls.filter(el => /overflowmenu|moreoptions/i.test(el.dataset.testid || '') ||
-      controlLabels(el).some(v => ['more options', 'more', 'options', 'playlist options', 'more playlist options'].includes(v)));
-    const outsideRows = el => !el.closest('[role="row"],[role="listitem"],[role="list"],[role="grid"],' +
-      '[role="table"],tr,li,music-image-row,music-text-row,a[href],[role="menu"],' + horizontalItem);
-    const pageControls = contentLinks(root, privacyControls).filter(outsideRows);
-    const exact = pageControls.filter(el => controlLabels(el).some(s => exactLabels.includes(s)));
-    const pageOptions = pageControls.filter(el =>
-      /playlist(?:header|detailheader)?_(?:overflowmenu|moreoptions)/i.test(el.dataset.testid || '') ||
-      controlLabels(el).some(v => ['playlist options', 'more playlist options', 'more options for playlist'].includes(v)));
-    const displayed = shown(header, '[aria-label],[title],[data-testid],span,div,svg title').filter(el =>
-      el !== title && !el.contains(title) && !title.contains(el) && !el.closest(privacyControls));
-    // Compact layouts may put a specifically labeled privacy indicator next
-    // to the header as a sibling. Generic page text cannot establish visibility.
-    const explicit = contentLinks(root, '[aria-label^="Playlist visibility" i],[title^="Playlist visibility" i],' +
-      '[aria-label^="Playlist privacy" i],[title^="Playlist privacy" i],[data-testid*="PlaylistVisibility" i],' +
-      '[data-testid*="PlaylistPrivacy" i]').filter(outsideRows);
-    let privateBadge = false;
-    for (const el of new Set([...displayed, ...explicit])) {
-      const values = [el.getAttribute('aria-label'), el.getAttribute('title'), !el.children.length && el.textContent];
-      for (const value of values.filter(Boolean)) {
-        const m = norm(value).match(/^(?:(?:playlist )?(?:visibility|privacy)\s*[:\-]?\s*|this playlist is |playlist is )?(public|private)(?: playlist)?$/);
-        if (m && m[1] === 'private') privateBadge = true;
-        if (m && m[1] === 'public') return { public: true, evidence: 'Public badge' };
-      }
-    }
-    const action = privacyAction(controls, publicActions);
-    if (action) return { public: false, action, evidence: 'Make public action' };
-    if (privacyAction(controls, privateActions)) return { public: true, evidence: 'Make private action' };
-    const trigger = exact.length === 1 ? exact[0] : options.length === 1 ? options[0] :
-      pageOptions.length === 1 ? pageOptions[0] : null;
-    return { trigger, privateBadge, controls: controls.map(el => controlLabels(el)[0] || el.dataset.testid).filter(Boolean).slice(0, 8) };
-  }
-
-  async function readPrivacy(doc) {
-    const title = await wait(() => heading(doc), 'the named playlist header');
-    let state = headerPrivacy(doc, title);
-    if (state.public === undefined && !state.trigger) {
-      try {
-        state = await wait(() => {
-          const next = headerPrivacy(doc, heading(doc) || title);
-          return (next.public !== undefined || next.trigger) && next;
-        }, 'the playlist visibility controls', 2500);
-      } catch (error) { if (!(error instanceof Timeout)) throw error; }
-    }
-    if (state.public !== undefined || !state.trigger) {
-      if (state.privateBadge) return { public: false, evidence: 'Private badge', controls: state.controls };
-      return state;
-    }
-    openMenu(state.trigger);
-    const menu = await wait(() => unique(shown(doc, '[role="menu"],[data-testid="OverflowMenu"]'), 'playlist menus'),
-      'the playlist options menu', 3500);
-    const choices = shown(menu, privacyControls);
-    const action = privacyAction(choices, publicActions);
-    if (action) return { public: false, action, evidence: 'Make public menu option' };
-    const isPublic = Boolean(privacyAction(choices, privateActions));
-    menu.dispatchEvent(new doc.defaultView.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    if (isPublic) return { public: true, evidence: 'Make private menu option' };
-    return { public: state.privateBadge ? false : undefined, controls: choices.map(el => controlLabels(el)[0]).filter(Boolean).slice(0, 10) };
-  }
-
-  async function ensurePublic(doc, phase) {
-    const check = { phase };
-    report.visibilityChecks.push(check);
-    try {
-      let state = await readPrivacy(doc);
-      if (state.action) {
-        click(state.action);
-        check.action = 'selected Make public';
-        let confirmed = false;
-        await wait(() => {
-          const dialogs = shown(doc, dialogSelector);
-          if (dialogs.length && !confirmed) {
-            const button = privacyAction(shown(dialogs[0], privacyControls), publicActions);
-            if (button) { confirmed = true; click(button); }
-          }
-          return !dialogs.length && (!shown(doc, '[role="menu"]').length ||
-            shown(doc, '[role="menu"]').some(menu => privacyAction(shown(menu, privacyControls), privateActions)));
-        }, 'the privacy action to finish');
-        state = await readPrivacy(await visit(targetUrl));
-      }
-      check.result = state.public === true ? 'Public verified' : state.public === false ? 'Private' : 'unverified';
-      check.evidence = state.evidence;
-      if (state.controls) check.visibleControls = state.controls;
-    } catch (error) {
-      if (error instanceof RunError || audit.closed) throw error;
-      check.result = 'unverified';
-      check.detail = error.message;
-    }
-    report.visibility = check.result;
-    if (check.result !== 'Public verified') {
-      console.warn('Playlist visibility: ' + check.result + '. Continuing to check song membership.');
-    }
-    // A visibility menu can remain open in an unfamiliar layout. Reload the
-    // verification tab before reading rows or using its playlist-specific controls.
-    if (shown(audit.document, '[role="menu"],' + dialogSelector).length) await visit(targetUrl);
   }
 
   function creationWasSubmitted() {
@@ -1416,7 +1316,7 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress, t
     report.url = actual;
     markSavePending(false);
     traceDestination('verified playlist title', audit.document);
-    await ensurePublic(audit.document, phase);
+    report.visibility = binding?.missing ? visibility + ' requested' : 'unchanged';
     existing = await membership(audit.document, { recordings: initialRecordings });
     return true;
   }
@@ -1465,19 +1365,20 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress, t
   const pendingKey = 'amazonMusic.import.pendingCreate.' + norm(name);
   let savePending = creationWasSubmitted();
   if (savePending) markSavePending(true);
-  let targetUrl = playlistOn(document);
+  let targetUrl = binding?.url ? playlistUrl(binding.url) : playlistOn(document);
+  if(binding?.url&&!targetUrl)throw Error('Invalid Amazon playlist link.');
   const report = {
     playlist: name, url: targetUrl, visibility: 'unverified', visibilityChecks: [],
     destinationChecks: [], complete: false, playlistScans: [], missingSongs: null, songs: rows, error: null
   };
-  const diagnostics = createPlaylistDiagnostics({report, rows, name, onProgress, draftId, sessionStorage:cueSession});
+  const diagnostics = createPlaylistDiagnostics({report, rows, name, onProgress, draftId, sessionStorage:inspectOnly||resolveOnly||cuePrefs.getItem("studio.level")==="Off"?{setItem(){},removeItem(){}}:cueSession});
   const seenInputs = new Map();
   const requestedIds = new Set();
   const eligible = [];
   const titleCounts = new Map();
   for (const [i, row] of rows.entries()) {
-    if (row.status === 'invalid input') continue;
-    const key = JSON.stringify([songKey(row.songName, row.artistName), row.year || '']);
+    if (['invalid input','excluded'].includes(row.status)) continue;
+    const key = policy?cueMatch.identity(row.request):JSON.stringify([songKey(row.songName, row.artistName), row.year || '']);
     if (seenInputs.has(key)) {
       row.status = 'duplicate input';
       row.duplicateOf = seenInputs.get(key) + 1;
@@ -1514,7 +1415,9 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress, t
     if (shown(document, dialogSelector + ',[role="menu"]').length) throw new RunError('Dismiss the open menu or dialog before starting the import.');
     if (!audit) throw new Error('Allow the Amazon Music tab to open one verification tab, then rerun.');
     let url = targetUrl || await findTarget(savePending);
-    if (!url && !savePending) {
+    if(!url && savePending)throw new RunError('A previous creation may still be pending. Open the saved playlist before retrying.');
+    if(binding?.missing&&url)throw new RunError('The playlist now exists. Compare again.');
+    if (!url && !savePending && !inspectOnly && !resolveOnly) {
       const doc = audit.document;
       if (!libraryScreen(doc)) throw new RunError('The playlist library changed before creation.');
       const create = named(main(doc), buttonSelector, ['create playlist', 'create new playlist', 'new playlist', '+ new playlist']);
@@ -1528,7 +1431,17 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress, t
   }
 
   function planMissing() {
+    const decisions=policy?cueMatch.compare(input.songs,report.inventory||[],policy).rows:null;
     const missing = eligible.filter(row => {
+      if(policy){
+        const d=decisions[row.index-1];
+        if(d.status==='Duplicate'){row.status='duplicate input';return false;}
+        if(d.record){row.status='already present';row.track=d.record.id;row.verified=true;return false;}
+        if(d.status==='Review'&&d.candidates?.length&&!row.request.chosenId){
+          row.status='needs review';row.detail=d.reason;return false;
+        }
+        return true;
+      }
       // A title without credits, or a request for a particular year, needs a
       // catalog binding before playlist membership can settle it.
       if (row.year || !row.artistName) return true;
@@ -1580,7 +1493,7 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress, t
       return;
     }
     const info = knownRelease(row);
-    if (targetUrl && info) {
+    if (targetUrl && info && !policy) {
       diagnostics.stage(row, 'check membership');
       await membership(await visit(targetUrl), { visibleOnly: true, members: existing });
       if (hasSong(existing, row)) { row.status = 'already present'; return; }
@@ -1660,7 +1573,9 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress, t
 
   async function submitSelection(picker, row) {
     diagnostics.stage(row, 'choose playlist');
-    await choosePlaylist(picker, row, (source, doc) => {
+    await choosePlaylist(picker, row, async (source, doc) => {
+      await intent?.(targetUrl,row.track);
+      signal.throwIfAborted();
       lastSubmission = { song: row, doc };
       row.submitted = true;
       row.actions.push('submitted via ' + source);
@@ -1701,14 +1616,14 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress, t
     if (!audit || audit.closed) throw new RunError('Verification tab unavailable.');
     const noSearchNeeded = report.missingSongs?.length === 0 && !report.error;
     let actual = noSearchNeeded ? existing : await verifiedMembers();
-    if (report.visibility !== 'Public verified' && !report.error) await ensurePublic(audit.document, 'final check');
+
     const expected = eligible.filter(row => row.track || row.status === 'already present');
     if (expected.some(row => !hasSong(actual, row))) {
       await sleep(1600);
       actual = await verifiedMembers();
     }
     for (const row of eligible) {
-      row.verified = hasSong(actual, row);
+      row.verified = hasSong(actual, row) || (policy && !row.track && row.status==='already present' && row.verified===true);
       if (row.verified) {
         if (row.status === 'present by title only') { row.status = 'already present'; row.detail = ''; }
         else if (!['already present', 'skipped duplicate'].includes(row.status)) row.status = 'verified present';
@@ -1725,7 +1640,7 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress, t
       }
     }
     report.complete = !report.error && !rows.some(row => row.status === 'invalid input') &&
-      report.visibility === 'Public verified' &&
+
       eligible.every(row => ['already present', 'verified present', 'skipped duplicate'].includes(row.status) && hasSong(actual, row));
   }
 
@@ -1734,9 +1649,19 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress, t
   try {
     diagnostics.phase('open playlist');
     await openTarget();
+    if(inspectOnly)return {inventory:report.inventory||[],url:targetUrl,missing:!targetUrl};
+    if(binding?.url&&policy)cuePlans.recheck(binding,report.inventory||[],policy);
     const missing = planMissing();
     diagnostics.phase('import');
     for (const [i, row] of missing.entries()) {
+      await boundary?.(row.index);
+      signal.throwIfAborted();
+      if(resolveOnly){
+        const match=await search(row,()=>audit.document);
+        row.status=match.found?'ready':'no song result';
+        if(match.found)row.choice={...match.found,row:undefined};
+        continue;
+      }
       await finishLateDialog();
       active = row;
       diagnostics.current(row);
@@ -1752,6 +1677,7 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress, t
       diagnostics.current(null);
     }
   } catch (error) {
+    if(inspectOnly||resolveOnly)throw error;
     diagnostics.fail(error.message);
     if (active) {
       if (active.status === 'not processed') active.status = 'interrupted';
@@ -1759,7 +1685,7 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress, t
     }
   } finally {
     try {
-      if (!signal.aborted && !targetUrl && savePending && audit && !audit.closed && !report.error) {
+      if (!inspectOnly && !resolveOnly && !signal.aborted && !targetUrl && savePending && audit && !audit.closed && !report.error) {
         await bindTarget(await findTarget(true), 'final check');
         if (!targetUrl) {
           for (const row of eligible) {
@@ -1768,7 +1694,7 @@ async function importAmazonMusicPlaylist(input, {verifier, signal, onProgress, t
           report.scanWarning = 'The named destination was selected in the picker. Its saved playlist page is still unavailable for verification.';
         }
       }
-      if (targetUrl && !signal.aborted) {
+      if (!inspectOnly && !resolveOnly && targetUrl && !signal.aborted) {
         diagnostics.phase('final verification');
         try { await finishLateDialog(); }
         finally { await verifyResults(); }

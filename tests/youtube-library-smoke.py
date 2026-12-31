@@ -11,7 +11,7 @@ import shutil
 import sys
 from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
-from youtube_harness import BOOT, ORIGIN, STYLE, src, worker, install_search
+from youtube_harness import approve_review, BOOT, ORIGIN, STYLE, src, worker, install_search
 
 DRAWER = '''<ytmusic-guide-renderer><ytmusic-guide-section-renderer>
   <button aria-label="New playlist">New playlist</button>
@@ -211,6 +211,7 @@ with sync_playwright() as pw:
             page.wait_for_function("!guided('create').disabled",timeout=40000)
             assert 'Opened' in page.evaluate("guided('status').textContent"),page.evaluate("guided('status').textContent")
         else:
+            approve_review(page)
             page.wait_for_function("!$('import').disabled",timeout=40000)
             log=page.evaluate("$('import-log').value")
             report=json.loads(log.splitlines()[1])
@@ -222,7 +223,7 @@ with sync_playwright() as pw:
                 assert report['verified']==report['submitted']==1 and not report['error'],(mode,log,errors)
                 assert report['url'].endswith('list='+fixture['id'])
         prompts=page.evaluate("window.prompts")
-        assert len(prompts)==1 and fixture['name'] in prompts[0] and 'public' in prompts[0].lower(),prompts
+        assert len(prompts)==1 and fixture['name'] in prompts[0] and ('public' in prompts[0].lower() or (mode=='existing' and 'preserve' in prompts[0].lower())),prompts
         assert not errors,errors
         events=page.evaluate("localStorage.events")
         expected='library|tile|title|public|create|'
@@ -232,6 +233,7 @@ with sync_playwright() as pw:
         if mode in ['refresh','missing']:expected+='library|'
         if not mode.startswith('redirect') and mode not in ['ambiguous','missing']:expected+='open|'
         if mode not in ['ambiguous','missing','wrong-id','privacy','guided','redirect-old','redirect-guided']:expected+='search|save|'
+        if not mode.endswith('guided') and mode!='existing':expected='library|'+expected
         assert events==expected,(mode,events,expected)
         print('PASS',mode,events,flush=True)
         context.close()

@@ -11,7 +11,7 @@ import shutil
 import sys
 from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
-from youtube_harness import BOOT, ORIGIN, STYLE, src, worker, install_search
+from youtube_harness import approve_review, BOOT, ORIGIN, STYLE, src, worker, install_search
 
 
 def row(title, video):
@@ -185,6 +185,7 @@ with sync_playwright() as pw:
         page.evaluate("""([name,lines])=>{
           $('playlists-tab').click(); fill('playlist-name',name); fill('playlist-json',lines); $('import').click();
         }""", [fixture['name'],lines])
+        approve_review(page)
         page.wait_for_function("!$('import').disabled", timeout=50000)
         data = page.evaluate("""()=>({menus:+(localStorage.menus||0),opens:+(localStorage.opens||0),
           wrong:localStorage.wrong,clicks:+(localStorage.clicks||0),log:$('import-log').value})""")

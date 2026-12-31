@@ -345,5 +345,5 @@ function createMusicPanel(features,source,{isPlaylist=()=>false}={}) {
   }
   el('hide').onclick = () => { host.style.display = 'none'; cueSession.removeItem('panel.open'); for(const v of views)v.controller?.onHide?.(); };
   if (!window.name.startsWith('amazonMusicVerifier-') && cueSession.getItem('panel.open') === 'yes') open();
-  return {open};
+  return {open,select};
 }

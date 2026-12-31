@@ -5,7 +5,7 @@ function createPlaylistDiagnostics({report, rows, name, onProgress, draftId, ses
   const run = { version: '4.7', extensionVersion: chrome.runtime.getManifest().version, run: Date.now().toString(36), started: new Date().toISOString(), phase: 'setup' };
   const events = [], seen = new Map();
   let activeIndex = null;
-  function append(message) { events.push(new Date().toLocaleTimeString() + '  ' + message); }
+  function append(message) { if(events.length>=1200)events.shift(); events.push(new Date().toLocaleTimeString() + '  ' + message); }
   function summary() {
     const verified = rows.filter(s => s.verified === true).length;
     const duplicates = rows.filter(s => s.status === 'duplicate input').length;

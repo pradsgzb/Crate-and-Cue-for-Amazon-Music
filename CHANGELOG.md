@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.0.0 · Playlist Studio · 2026-12-31
+
+- Check destinations first. Existing songs and duplicates stay out of the search queue. Review uncertain recordings separately.
+- Import files or grouped text, check multiple playlists, compare local lists, search before saving and export the results.
+- Copy playlist metadata between services using a separate destination draft. Keep guided saves for Spotify, Apple Music and JioSaavn.
+- Save named batches and formats locally. Inspect bounded diagnostics and retry unresolved songs.
+- Keep Amazon playlist visibility unchanged. Choose visibility for new playlists. Use a toolbar-triggered, read-only reader on additional sites.
+
+
 ## 1.2.4 — YouTube Music playlist imports (2026-12-30)
 
 - Type song queries in the native search box. Remove direct search URL fallback and check for fresh results when rows are reused.

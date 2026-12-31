@@ -221,6 +221,8 @@ const youtubeLibrary = (() => {
     privacy,
     check,
     createOnly = false,
+    inspectOnly = false,
+    expectedNew = false,
     onStatus = () => {},
     unresolved = false,
   }) {
@@ -465,13 +467,15 @@ const youtubeLibrary = (() => {
     doc = root.ownerDocument;
     const existing = await scan(root, priorIds);
     if (existing) {
-      if (createOnly) throw Error('A playlist with this name already exists. Choose another title.');
+      if (createOnly || expectedNew)
+        throw Error('A playlist with this name already exists. Choose another title.');
       return openCard(existing, false);
     }
     if (unresolved)
       throw Error(
         'A matching sidebar title has no readable playlist link. Open the playlist before importing.'
       );
+    if (inspectOnly) return { missing: true, opened: doc, name };
     const beforeCreate = () => {
       guard(doc);
       // A modal can temporarily mark its background aria-hidden or inert.
@@ -642,7 +646,22 @@ const youtubeImport = (() => {
 
   async function run(
     input,
-    { verifier, draftId, signal, onProgress, privacy = 'public', updatePrivacy = false, description = '' }
+    {
+      verifier,
+      draftId,
+      signal,
+      onProgress,
+      privacy = 'public',
+      updatePrivacy = false,
+      description = '',
+      inspectOnly = false,
+      resolveOnly = false,
+      binding,
+      policy,
+      boundary,
+      intent,
+      selected,
+    }
   ) {
     const name = input.albumName.trim(),
       runId = crypto.randomUUID(),
@@ -667,11 +686,14 @@ const youtubeImport = (() => {
       const row = { index: i + 1, songName: String(song?.songName || ''), status: 'not processed' };
       try {
         Object.assign(row, playlistInput.songFields(song, i));
+        row.request = song;
+        if (selected && !selected.includes(i)) row.status = 'excluded';
         if (/^https?:/i.test(row.songName) && !direct(row))
           throw Error('Use a YouTube Music watch link or a song title.');
         if (!direct(row) && !norm(row.songName)) throw Error('A searchable title is required.');
-        if (seen.has(songKey(row))) row.status = 'duplicate input';
-        else seen.add(songKey(row));
+        const identity = policy ? cueMatch.identity(song) : songKey(row);
+        if (row.status !== 'excluded' && seen.has(identity)) row.status = 'duplicate input';
+        else if (row.status !== 'excluded') seen.add(identity);
       } catch (e) {
         row.status = 'invalid input';
         row.detail = e.message;
@@ -679,6 +701,7 @@ const youtubeImport = (() => {
       rows.push(row);
     }
     function publish(message = '') {
+      if (message && events.length >= 1200) events.shift();
       if (message) events.push(new Date().toLocaleTimeString() + '  ' + message);
       const count = (fn) => rows.filter(fn).length;
       const summary = {
@@ -706,7 +729,8 @@ const youtubeImport = (() => {
         ...events,
         ...(finished ? ['', playlistFailures.footer(issues)] : []),
       ].join('\n');
-      cueSession.setItem('amazonMusic.import.latest', log);
+      if (!inspectOnly && !resolveOnly && cuePrefs.getItem('studio.level') !== 'Off')
+        cueSession.setItem('amazonMusic.import.latest', log);
       onProgress({
         runId,
         log,
@@ -760,9 +784,16 @@ const youtubeImport = (() => {
         throw Error('The verification tab left the requested page.');
     }
     async function locate() {
+      if (binding?.url) {
+        const ref = route(binding.url);
+        if (ref?.type !== 'playlists') throw Error('Invalid playlist binding.');
+        return { ...ref, name, requireId: !!binding.requireId };
+      }
       const current = route(location.href);
       const opened = current?.type === 'playlists' && key(provider.sourceTitle(document)) === key(name);
       const original = destinations(document, name);
+      if (binding?.missing && (opened || original.found.size))
+        throw Error('The playlist now exists. Compare again.');
       if (opened)
         return {
           ...current,
@@ -780,6 +811,8 @@ const youtubeImport = (() => {
         privacy,
         check,
         unresolved: original.unresolved,
+        inspectOnly: inspectOnly || resolveOnly,
+        expectedNew: !!binding?.missing,
         onStatus(message, nextPhase) {
           if (nextPhase) phase = nextPhase;
           publish(message);
@@ -803,14 +836,7 @@ const youtubeImport = (() => {
         'playlist title'
       );
       playlistGuard();
-      if (edit && !dest.created && updatePrivacy) {
-        const changed = await actions.changePrivacy(doc, name, privacy, playlistGuard);
-        publish(
-          changed ? 'Visibility update submitted. Rechecking the playlist.' : 'Visibility already matches.'
-        );
-        return readPlaylist();
-      }
-      if (updatePrivacy || dest.created) {
+      if ((!edit && !inspectOnly && !resolveOnly && updatePrivacy) || dest.created) {
         const value = youtubeLibrary.privacyOf(doc);
         if (value && value !== privacy)
           throw Error('Playlist visibility differs from the requested setting. Check the native playlist.');
@@ -860,6 +886,11 @@ const youtubeImport = (() => {
       const unreadable = mounted.some((el) => !provider.extract(el, doc.location.href)?.trackId);
       if (result.changed || result.limited || unreadable || (!records.length && !emptyPlaylist(doc)))
         throw Error('Playlist scan is incomplete. Check for unlisted or unavailable songs before retrying.');
+      // Use mounted occurrences when the complete saved shelf fits on screen.
+      dest.inventory =
+        count !== null && mounted.length === count
+          ? mounted.map((el) => provider.extract(el, doc.location.href))
+          : records;
       return new Map(records.map((r) => [r.trackId, r]));
     }
     // YouTube Music can recycle the same elements for multiple queries.
@@ -959,11 +990,19 @@ const youtubeImport = (() => {
       let rows = [],
         steps = 0,
         filtered = false;
+      function choose(dated) {
+        const list = [...candidates.values()];
+        if (!policy) return select(row, list, dated);
+        const ranked = cuePlans.choose(row.request, list, policy);
+        if (ranked.candidates.length || !row.options) row.options = ranked.candidates;
+        if (ranked.record) return ranked;
+        return { reason: ranked.reason };
+      }
       function inspect() {
         guard();
         rows = searchRows(doc).filter(({ record }) => record.type === 'song' && record.trackId);
         for (const { record } of rows) candidates.set(record.trackId, record);
-        const matched = select(row, [...candidates.values()], false);
+        const matched = choose(false);
         if (matched.record && !rows.some((x) => x.record.trackId === matched.record.trackId)) return null;
         return matched.record ? matched : null;
       }
@@ -1016,11 +1055,7 @@ const youtubeImport = (() => {
           if (matched) return report(matched);
         }
       }
-      const result = select(
-        row,
-        [...candidates.values()],
-        Boolean(row.year && query.endsWith(' ' + row.year))
-      );
+      const result = choose(Boolean(row.year && query.endsWith(' ' + row.year)));
       if (result.record && !rows.some((x) => x.record.trackId === result.record.trackId))
         return report({ reason: 'The dated result left the visible song list. Review in guided mode.' });
       return report(result);
@@ -1064,19 +1099,52 @@ const youtubeImport = (() => {
       for (const row of rows) if (row.status !== 'not processed') logRow(row, row.detail || row.status);
       if (!seen.size) throw Error('No valid songs to import.');
       dest = await locate();
-      publish('Checking destination ' + dest.url);
-      let members = await readPlaylist({ edit: true });
+      publish(dest.missing ? 'New destination · no changes made' : 'Checking destination ' + dest.url);
+      let members = dest.missing ? new Map() : await readPlaylist({ edit: true });
+      if (inspectOnly)
+        return {
+          url: dest.url,
+          requireId: dest.requireId,
+          missing: !!dest.missing,
+          inventory: dest.inventory || [],
+        };
+      if (binding?.url && policy) cuePlans.recheck(binding, dest.inventory, policy);
+      if (!resolveOnly && !dest.created && updatePrivacy) {
+        const changed = await actions.changePrivacy(protectedDoc, name, privacy, playlistGuard);
+        publish(
+          changed ? 'Visibility update submitted. Rechecking the playlist.' : 'Visibility already matches.'
+        );
+        members = await readPlaylist();
+      }
+
+      const decisions = policy ? cueMatch.compare(input.songs, dest.inventory || [], policy).rows : null;
       publish('Read ' + members.size + ' distinct recordings from the playlist.');
       for (const row of rows) {
         check();
         if (row.status !== 'not processed') continue;
+        await boundary?.(row.index);
+        check();
         activeIndex = row.index;
         phase = 'Matching songs';
-        const existing = direct(row)
-          ? members.get(direct(row).id)
-          : row.artistName && !row.year
-            ? select(row, [...members.values()], false).record
-            : null;
+        const decision = decisions?.[row.index - 1];
+        if (decision?.status === 'Duplicate') {
+          row.status = 'duplicate input';
+          continue;
+        }
+        if (decision?.status === 'Review' && decision.candidates?.length && !row.request.chosenId) {
+          row.status = 'needs review';
+          row.detail = decision.reason;
+          logRow(row, row.detail);
+          continue;
+        }
+        const existing =
+          policy && !direct(row)
+            ? decision.record
+            : direct(row)
+              ? members.get(direct(row).id)
+              : row.artistName && !row.year
+                ? select(row, [...members.values()], false).record
+                : null;
         if (existing) {
           row.track = existing.trackId;
           row.status = 'already present';
@@ -1123,6 +1191,11 @@ const youtubeImport = (() => {
           continue;
         }
         chosen.add(row.track);
+        if (resolveOnly) {
+          row.status = 'ready';
+          row.choice = r;
+          continue;
+        }
         if (
           pending.has(receipt(row)) &&
           !confirm(
@@ -1144,6 +1217,8 @@ const youtubeImport = (() => {
             match.doc,
             match.guard,
             async () => {
+              if (!pending.has(receipt(row))) await intent?.(dest.url, row.track);
+              check();
               pending.add(receipt(row));
               row.status = 'awaiting verification';
               logRow(row, 'Saving to “' + name + '”.');
@@ -1170,6 +1245,7 @@ const youtubeImport = (() => {
         logRow(row, result + ' · pending playlist scan');
       }
       activeIndex = 0;
+      if (resolveOnly) return { rows, url: dest.url };
       phase = 'Verifying playlist';
       publish('Reopening the playlist to check recording IDs.');
       members = await readPlaylist();
@@ -1195,6 +1271,7 @@ const youtubeImport = (() => {
       }
       await savePending();
     } catch (e) {
+      if (inspectOnly || resolveOnly) throw e;
       error = e.message || String(e);
       const row = rows[activeIndex - 1];
       if (row && !row.verified && row.status !== 'duplicate input') {
@@ -1225,7 +1302,7 @@ const youtubePlaylistService = {
   setup(root) {
     const $ = (id) => root.querySelector('#' + id);
     $('playlist-name').placeholder = 'Name on YouTube Music';
-    $('import').textContent = 'Import playlist';
+    $('import').textContent = 'Check playlist';
     $('playlist-format').textContent =
       'Paste songs with optional artist and year, a spreadsheet, a Markdown table or playlist JSON.';
     $('public-note').textContent =
@@ -1248,9 +1325,7 @@ const youtubePlaylistService = {
       update = $('yt-update'),
       description = $('yt-desc');
     const refresh = () => {
-      $('import').textContent = update.checked
-        ? 'Import as ' + privacy.value + ' playlist'
-        : 'Import playlist';
+      $('import').textContent = 'Check playlist';
     };
     privacy.onchange = update.onchange = refresh;
     return {
@@ -1304,7 +1379,12 @@ const youtubePlaylistService = {
             const r = CueBatch.parse(s);
             return { songName: r.title, artistName: r.artist, year: r.year };
           }
-          return { songName: s?.songName ?? s?.title, artistName: s?.artistName ?? s?.artist, year: s?.year };
+          return {
+            ...s,
+            songName: s?.songName ?? s?.title,
+            artistName: s?.artistName ?? s?.artist ?? s?.artists?.join?.(', '),
+            year: s?.year,
+          };
         });
         const spans = musicArraySpans(source.body, array ? undefined : 'songs').map((pair) =>
           pair.map((i) => i + source.start)

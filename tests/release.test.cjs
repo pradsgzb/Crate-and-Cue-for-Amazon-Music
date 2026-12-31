@@ -10,7 +10,7 @@ const registry=runInNewContext(read('providers/registry.js')+'\ncueSources',{URL
 test('manifest matches the provider registry and injects only local, isolated top-frame code',()=>{
   assert.equal(manifest.manifest_version,3);
   assert.ok(manifest.description.length<=132 && manifest.name.length<=75);
-  assert.deepEqual(manifest.permissions.sort(),['activeTab','storage']);
+  assert.deepEqual(manifest.permissions.sort(),['activeTab','scripting','storage']);
   assert.deepEqual(manifest.host_permissions,['https://itunes.apple.com/*']);
   const all=[...registry.definitions].flatMap(source=>Array.from(source.origins,x=>x+'/*')).sort();
   const groups=manifest.content_scripts;

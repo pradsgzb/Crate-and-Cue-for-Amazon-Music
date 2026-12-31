@@ -19,7 +19,7 @@ if options.youtube_client and not re.fullmatch(r'[A-Za-z0-9-]+\.apps\.googleuser
 manifest = json.loads((root / 'manifest.json').read_text(encoding='utf-8'))
 config = (root / 'core/config.js').read_text(encoding='utf-8')
 background = (root / 'background.js').read_text(encoding='utf-8')
-files = {'guide.html','guide.css','guide.js','background.js'}
+files = {'vendor/LICENSE','features/studio/generic.js','guide.html','guide.css','guide.js','background.js'}
 if options.guided_amazon:
     manifest['content_scripts'] = [g for g in manifest['content_scripts'] if 'collector.js' not in g['js']]
     config = config.replace('amazonTools: true', 'amazonTools: false').replace('youtubeTools: true', 'youtubeTools: false')
