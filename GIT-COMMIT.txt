@@ -1,1 +1,1 @@
-fix(amazon): recover playlist scans and restore import review
+fix(amazon): match search results and verify playlist saves

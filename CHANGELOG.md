@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.3 · Amazon Music recording matches · 2026-12-31
+
+- Compare song titles and artist credits using Amazon Music’s displayed metadata. Recognize track menus next to the song details and check the recording ID before opening the picker.
+- Offer **Review recordings** for uncertain matches. Studio rechecks the playlist and requires approval before saving a choice.
+- Ignore add controls and unrelated links in playlist scans. Retry short verification reads and keep the initial matches when no add was submitted.
+- Include sample candidates and rejection reasons in detailed import logs. Add offline browser coverage for selection, rejection, duplicate prevention, manual review and unverified saves.
+
 ## 2.0.2 · Amazon playlist scans · 2026-12-31
 
 - Count repeated playlist entries separately from unique recordings and recognize nested Amazon Music rows and track menu IDs.

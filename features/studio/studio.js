@@ -115,7 +115,7 @@ const cueStudio = (() => {
           for (const c of r.candidates) {
             const id = c.record.trackId || c.record.id;
             details.append(
-              node('small', [P.label(c.record), id, c.score, c.reason].filter((x) => x != null).join(' · '))
+              node('small', [P.label(c.record), c.record.duration, id, c.score, c.reason].filter((x) => x != null && x !== '').join(' · '))
             );
             if (c.fields)
               details.append(
@@ -128,12 +128,12 @@ const cueStudio = (() => {
               );
             if (writable && r.catalog && id) {
               const b = button('Choose this recording', () => {
-                if (!confirm('Use ' + P.label(c.record) + ' for ' + P.label(r.song) + '?')) return;
+                if (!confirm('Use ' + P.label(c.record) + ' (' + id + ') for ' + P.label(r.song) + '?')) return;
                 r.song.chosenId = id;
                 r.record = c.record;
                 r.status = 'Ready';
                 r.selected = true;
-                r.reason = 'Chosen manually';
+                r.reason = 'Chosen manually · ' + id;
                 renderPlan(host, plan, onChange);
                 onChange();
               });
@@ -1221,7 +1221,7 @@ const cueStudio = (() => {
           .join('\n')
       );
     });
-    accept = safe((text, name, compare, parsed) => {
+    accept = safe(async (text, name, compare, parsed, review) => {
       if (busy) throw Error('Finish the active batch first.');
       if (!text.trim()) {
         $('source').open = true;
@@ -1233,6 +1233,33 @@ const cueStudio = (() => {
       $('name').value = name || parsed?.albumName || '';
       $('source').open = true;
       $('text').value = text;
+      if (review && source.id === 'amazon') {
+        const group = F.group({
+          name, songs: review.matches.map(m => m.song),
+          target: {provider: 'amazon', playlistUrl: review.url, ifMissing: 'stop'}
+        }, options());
+        add([group], true);
+        // A choice is never a save. Check this exact playlist again first
+        // and leave existing, conflicting and pending entries alone.
+        await check();
+        const plan = plans[0];
+        if (!plan || plan.readOnly) return;
+        let count = 0;
+        for (const [i, row] of plan.rows.entries()) {
+          row.selected = false;
+          if (row.pending || !['Missing', 'Unconfirmed'].includes(row.status)) continue;
+          row.catalog = true;
+          row.status = 'Review';
+          row.candidates = review.matches[i].options;
+          row.reason = review.matches[i].reason;
+          count++;
+        }
+        display();
+        message(count ? 'Open Match evidence, choose a recording, then use Approve & save.' :
+          'The destination check found no remaining recordings to choose. Review the results below.');
+        $('results').scrollIntoView({block: 'nearest'});
+        return;
+      }
       const next =
         parsed && !/"(?:playlists|transfers|tracks)"\s*:|^\s*\[Playlist\s*:/im.test(text)
           ? [F.group(parsed, options())]

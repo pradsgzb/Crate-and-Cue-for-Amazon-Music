@@ -207,7 +207,13 @@ const cueMatch = (() => {
     for (const [i, record] of records.entries()) {
       const c = opts.profiles?.get(record) || profile(record, opts.provider, opts.market);
       const result = score(w, c, opts.strict);
-      if (result.rejected) continue;
+      if (result.rejected) {
+        if (opts.rejections) {
+          const reason = result.reason;
+          opts.rejections[reason] = (opts.rejections[reason] || 0) + 1;
+        }
+        continue;
+      }
       const k = c.id || 'row' + i;
       if (!unique.has(k) || unique.get(k).score < result.score) unique.set(k, { ...result, record });
     }

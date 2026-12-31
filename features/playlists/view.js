@@ -11,7 +11,8 @@ function mountPlaylistCreator(root, {service} = {}) {
       <div id="failure-review" hidden>
         <p class="hint" id="failure-count" role="status"></p>
         <div class="actions"><button class="utility" id="edit-playlist-text">Edit text</button>
-          <button class="utility" id="prepare-retry">Prepare retry</button></div>
+          <button class="utility" id="prepare-retry">Prepare retry</button>
+          <button class="utility" id="review-matches" hidden>Review recordings</button></div>
       </div>
       <div class="playlist-options" id="text-options">
         <label for="text-mode">Text format</label><select id="text-mode">
@@ -75,8 +76,26 @@ function mountPlaylistCreator(root, {service} = {}) {
   }
   function clearReview() {
     review = null;
+    el('review-matches').hidden = true;
+    el('review-matches').onclick = null;
     el('failure-review').hidden = true;
     showMarks(false);
+  }
+  function offerRecordings(report) {
+    if (service || !report.url || !review) return;
+    const matches = report.songs
+      .filter(row => row.status === 'needs review' && !row.submitted && !row.verified && row.options?.length)
+      .map(row => ({song: row.request, options: row.options, reason: row.matchReason}));
+    if (!matches.length) return;
+    const {url, playlist} = report;
+    const button = el('review-matches');
+    button.hidden = false;
+    button.textContent = 'Review recordings · ' + matches.length;
+    button.onclick = () => {
+      if (token) return;
+      musicPanel.select('studio');
+      cueStudio.accept(field.value, playlist, false, null, {url, matches});
+    };
   }
   function showReview(issues) {
     if (!issues?.length || !parsed || issues.some(issue => !parsed.spans[issue.index - 1])) return;
@@ -335,6 +354,7 @@ function mountPlaylistCreator(root, {service} = {}) {
       cuePlans.note(report.error?'Error':'Info','Import finished',{matched:report.summary?.verified});
       showDestination(report.url);
       showReview(report.failures);
+      offerRecordings(report);
       if (report.error) message(report.error);
     } catch (e) {
       message(e.message);
