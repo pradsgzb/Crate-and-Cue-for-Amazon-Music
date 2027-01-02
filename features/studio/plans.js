@@ -71,7 +71,7 @@ const cuePlans = (() => {
   }
   function useAmazonOrder(song, policy) {
     return policy?.provider === 'amazon' && !policy.strict && policy.amazonFirst !== false &&
-      !song.isrc && !requiredId(song, policy);
+      !song.isrc && !song.searchAlternative && !requiredId(song, policy);
   }
   function choose(song, records, policy) {
     const ranked = cueMatch.rank(song, records, policy);
@@ -276,6 +276,8 @@ const cuePlans = (() => {
         : 'Preserve all existing tracks and visibility.') +
       (selected.some(r => useAmazonOrder(r.song, policyFor(plan.group)))
         ? ' If no match qualifies, the first Amazon song will be used even if its title or artist differs.' : '') +
+      (selected.some(r => r.song.searchAlternative)
+        ? ' A similar song is already saved. Only a matching recording can be added for those review rows.' : '') +
       (selected.some(r => r.firstSong) ? ' Includes first-song choices shown in the review.' : '') +
       ' Selected song details may be sent to this service.'
     );

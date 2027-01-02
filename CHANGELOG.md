@@ -1,5 +1,21 @@
 # Changelog
 
+## 2.0.6 · Amazon Music playlist comparison · 2027-01-02
+
+- Compare saved songs using normalized initials, artist credits, alternate spellings and soundtrack labels. Read album and timing details where available.
+- Recognize qualifying releases of the same song in Balanced mode. Keep uncertain artists and versions out of automatic additions.
+- Show the saved candidates and the reason for review. Accept a saved version for the current check, undo it or explicitly request a separate lookup without first-song fallback.
+- Report missing, unconfirmed and review rows in the creator log. Use the same Amazon comparison for local files in Studio.
+- Add offline comparison tests for matches, conflicts, corrections, duplicate prevention and a local CSV replay.
+
+## 2.0.5 · Amazon Music playlist creation · 2027-01-02
+
+- Read the Public switch state or slider position even when Amazon always displays the same label.
+- Default new Amazon Music playlists to Public in Playlist creator and display the visibility before approval. Honor Private, Studio preferences and existing playlist settings.
+- Follow replaced dialog controls and confirm the name, visibility and enabled Save button before a single submission.
+- Show a specific warning when creation stalls and include visibility checks in the import log.
+- Add offline creation tests covering both switch positions, delayed controls, rejected approvals, redirects and interrupted saves.
+
 ## 2.0.4 · Amazon Music search order · 2026-12-31
 
 - Break ties among qualifying Amazon matches using result order, including identical song and artist credits on different releases.

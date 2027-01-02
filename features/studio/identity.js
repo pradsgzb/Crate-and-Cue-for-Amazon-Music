@@ -201,12 +201,117 @@ const cueMatch = (() => {
           : 'Check credits, version or timing';
     return { score: +value.toFixed(2), coverage, fields, reason, auto };
   }
+  // Playlist membership is a different question from picking a catalog result.
+  // These additional keys are only for Balanced comparisons of saved Amazon songs.
+  const foldLatin = (text) => text.normalize('NFD').replace(/(\p{Script=Latin})\p{M}+/gu, '$1').normalize('NFC');
+  const compact = (text) => text.replaceAll(' ', '');
+  const spelling = (s) => s.length < 5 ? s : s.replace(/([aeiou])\1+/g, '$1');
+  const displaySuffix = /\s+(?:title (?:song|track)|studio recording|duet)$/;
+  const alternateSuffix = /\s+(?:radio edit|live|remix|acoustic|instrumental|reprise|reprised version|unplugged|cover|(?:(?:club|lounge|extended|dance|original) )?mix)$/;
+  function membershipProfile(p) {
+    const title = foldLatin(p.key).replace(displaySuffix, '');
+    const base = title.replace(alternateSuffix, '');
+    const names = [...new Set([...p.artists, ...p.guests]
+      .flatMap(a => foldLatin(a).split(/\s+and\s+/))
+      .map(a => a.replace(/^(?:ustad|pandit)\s+/, '')))];
+    return {
+      ...p, title, base, names,
+      spelling: spelling(compact(base)),
+      plainRequest: !(p.isrc || p.year || p.language || p.explicit || p.version || p.ms || p.album),
+    };
+  }
+  // A shared surname alone is not a credit match. Count each saved artist once.
+  function relatedName(a, b) {
+    const x = a.split(' '), y = b.split(' ');
+    const [short, long] = x.length <= y.length ? [x, y] : [y, x];
+    if (long.length > short.length && long[0] === short[0]) {
+      if (short.length === 1) return short[0].length >= 5;
+      if (short[0].length >= 3 && short.at(-1) === long.at(-1)) return true;
+      if (short.length >= 3 && long.length === short.length + 1 && short.every((word, i) => word === long[i])) return true;
+    }
+    if (short.length === 1 && short[0].length >= 7 && long.length > 1 &&
+        long[0] === short[0] + 'a') return true;
+    // Small spelling variations such as Kiani / Kiyani require the rest of the name.
+    const key = s => spelling(compact(s)).replace(/iy([aeiou])/g, 'i$1').replace(/thr/g, 'tr');
+    return Math.min(a.length, b.length) >= 7 && key(a) === key(b);
+  }
+  function artistOverlap(w, c) {
+    const remaining = c.names.slice(), unmatched = [];
+    let named = false;
+    for (const a of w.names) {
+      const i = remaining.findIndex(b => compact(a) === compact(b));
+      if (i < 0) unmatched.push(a);
+      else {
+        remaining.splice(i, 1);
+        if (a.includes(' ') && compact(a).length >= 7) named = true;
+      }
+    }
+    const exact = w.names.length - unmatched.length;
+    let count = exact;
+    for (const a of unmatched) {
+      const i = remaining.findIndex(b => relatedName(a, b));
+      if (i >= 0) {
+        count++;
+        remaining.splice(i, 1);
+      }
+    }
+    return { exact, count, named, full: count > 0 && count === w.names.length };
+  }
+  function savedScore(w, c) {
+    if (w.invalidType || c.invalidType) return { rejected: true, reason: 'Different media type', score: 0 };
+    const direct = score(w, c);
+    const sameScope = w.id && w.id.slice(0, w.id.lastIndexOf(':')) === c.id.slice(0, c.id.lastIndexOf(':'));
+    // Never relax a requested recording or an explicit metadata constraint.
+    if (sameScope || w.numbers !== c.numbers ||
+        !w.plainRequest || !w.key || !c.key || !w.names.length || direct.verifiedId) return direct;
+    const exact = w.title === c.title;
+    const sameBase = w.spelling === c.spelling;
+    const [short, long] = w.base.length <= c.base.length ? [w.base, c.base] : [c.base, w.base];
+    const extended = short.length >= 5 && long.startsWith(short + ' ');
+    const sounds = s => s.replace(/w/g, 'v').replace(/[aeiou]/g, '');
+    const close = !sameBase && short.length >= 7 && /^[a-z ]+$/.test(long) &&
+      sounds(w.spelling).length >= 5 && sounds(w.spelling) === sounds(c.spelling);
+    if (!sameBase && !extended && !close) return direct;
+    const a = artistOverlap(w, c);
+    const sameEdition = w.edition === c.edition && w.base === w.title && c.base === c.title;
+    const specific = (w.key.endsWith(' duet') && !c.key.endsWith(' duet')) ||
+      (c.key.endsWith(' duet') && !w.key.endsWith(' duet') && w.names.length < 2);
+    const allExact = a.exact === w.names.length;
+    const complete = a.full && (a.exact || w.names.every(name => name.split(' ').length >= 3));
+    // Title-only hits, mixed editions and loose one-word prefixes need a human decision.
+    const strongTitle = exact || (sameBase && sameEdition && allExact && short.length >= 5);
+    const longTitle = extended && sameEdition && short.includes(' ') && short.length >= 9 &&
+      allExact && a.exact >= 2 && !/\b(?:male|female|duet|solo|original|alternate|alternate take)\b/.test(long);
+    const partial = exact && !w.guests.length && a.named && a.count >= 2 &&
+      a.count * 2 > w.names.length && short.length >= 7;
+    if (!a.count && !exact) return direct;
+    const auto = !!(!specific && w.edition === c.edition && ((strongTitle && complete) || longTitle || partial));
+    if (!specific && direct.auto && exact) return { ...direct, complete: true, sameCredits: w.names.length === c.names.length };
+    const title = exact ? 1 : sameBase ? 0.95 : extended ? 0.88 : 0.8;
+    const artists = a.count / w.names.length;
+    const reason = specific || w.edition !== c.edition ? 'Same song title, different edition. Check the saved version.'
+      : !a.count ? 'Same title, different artist credits'
+      : !auto && extended ? 'Only the beginning of the title matches'
+      : !auto ? 'Check the saved title and artist credits'
+      : longTitle ? 'Shorter title with matching artists'
+      : !a.full ? 'Same title and ' + a.count + ' of ' + w.names.length + ' artist credits match'
+      : !exact ? 'Equivalent title spelling and matching artists'
+      : 'Matching title and normalized artist credits';
+    return {
+      score: +((50 * title + 30 * artists) * 100 / 80).toFixed(2),
+      fields: { title, artists: +artists.toFixed(3) }, reason, auto, savedCandidate: true,
+      complete: auto && exact && allExact, sameCredits: allExact && c.names.length === w.names.length,
+    };
+  }
   function rank(song, records, opts = {}) {
     const w = profile(song, opts.inputProvider, opts.market);
+    return rankProfiles(w, records, opts, false);
+  }
+  function rankProfiles(w, records, opts, saved) {
     const unique = new Map();
     for (const [i, record] of records.entries()) {
       const c = opts.profiles?.get(record) || profile(record, opts.provider, opts.market);
-      const result = score(w, c, opts.strict);
+      const result = saved ? savedScore(w, c) : score(w, c, opts.strict);
       if (result.rejected) {
         if (opts.rejections) {
           const reason = result.reason;
@@ -218,11 +323,15 @@ const cueMatch = (() => {
       if (!unique.has(k) || unique.get(k).score < result.score) unique.set(k, { ...result, record });
     }
     const candidates = [...unique.values()].sort(
-      (a, b) => Number(!!b.verifiedId) - Number(!!a.verifiedId) || b.score - a.score
+      (a, b) => Number(!!b.verifiedId) - Number(!!a.verifiedId) ||
+        b.score - a.score || Number(!!b.complete) - Number(!!a.complete) ||
+        Number(!!b.sameCredits) - Number(!!a.sameCredits)
     );
     const [top, next] = candidates,
       margin = top ? top.score - (next?.score || 0) : 0;
-    const clear = top?.verifiedId ? !next?.verifiedId : margin >= 8;
+    // Several releases can all prove membership. Prefer the closest full credit list.
+    const satisfied = saved && top?.complete && w.plainRequest && !w.id;
+    const clear = top?.verifiedId ? !next?.verifiedId : satisfied || margin >= 8;
     return {
       record: clear && top?.auto ? top.record : null,
       reason: top && !clear ? 'Multiple close recordings' : top?.reason || 'No compatible recording',
@@ -232,18 +341,25 @@ const cueMatch = (() => {
     };
   }
   function compare(songs, inventory, opts = {}) {
+    const saved = opts.provider === 'amazon' && !opts.strict;
+    const describe = (song, provider) => {
+      const p = profile(song, provider, opts.market);
+      return saved ? membershipProfile(p) : p;
+    };
     const indexed = new Map(),
       profiles = new Map(),
       seen = new Set(),
       used = new Set(),
       maybe = new Set();
     // Generate a small shortlist once for large libraries. Keep every duplicate occurrence.
-    const keys = (p) =>
-      [p.id && 'i' + p.id, p.isrc && 's' + p.isrc, 't' + p.key, ...p.artists.map((a) => 'a' + a)].filter(
-        Boolean
-      );
+    const keys = (p) => {
+      const keys = [p.id && 'i' + p.id, p.isrc && 's' + p.isrc, 't' + p.key];
+      if (saved) keys.push('b' + p.spelling, ...p.names.map(a => 'a' + compact(a)));
+      else keys.push(...p.artists.map(a => 'a' + a));
+      return keys.filter(Boolean);
+    };
     for (const r of inventory) {
-      const p = profile(r, opts.provider, opts.market);
+      const p = describe(r, opts.provider);
       profiles.set(r, p);
       for (const k of keys(p)) {
         if (!indexed.has(k)) indexed.set(k, []);
@@ -251,7 +367,7 @@ const cueMatch = (() => {
       }
     }
     const rows = songs.map((song, i) => {
-      const p = profile(song, opts.inputProvider, opts.market),
+      const p = describe(song, opts.inputProvider),
         key = identity(song, opts.inputProvider, opts.market);
       const row = { song, index: i + 1, selected: false };
       if (song.invalid || !p.key)
@@ -259,7 +375,7 @@ const cueMatch = (() => {
       if (seen.has(key)) return { ...row, status: 'Duplicate', reason: 'Repeated input in this playlist' };
       seen.add(key);
       const pool = [...new Set(keys(p).flatMap((k) => indexed.get(k) || []))];
-      const match = rank(song, pool, { ...opts, profiles });
+      const match = rankProfiles(p, pool, { ...opts, profiles }, saved);
       const best = match.record;
       if (best) {
         if (used.has(best)) return { ...row, ...match, status: 'Duplicate', reason: 'Same saved recording' };

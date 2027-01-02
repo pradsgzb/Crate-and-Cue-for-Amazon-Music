@@ -125,6 +125,16 @@ async function importAmazonMusicPlaylist(input, {verifier, ownerToken, signal, o
   }
 
   // Catalog matching is independent of menus, navigation, and playlist writes.
+  function trackMetadata(row) {
+    const album = musicText($(row, '[data-testid$="_AlbumTitle"],a[href*="/albums/"]:not([href*="trackAsin="])'));
+    const duration = $$(row, '[aria-label]').map(el => el.getAttribute('aria-label'))
+      .find(value => /^\d{1,3}:\d\d(?::\d\d)?$/.test(value));
+    const date = $(row, 'time[datetime],[itemprop="datePublished"],[data-testid*="ReleaseYear" i],[data-testid*="ReleaseDate" i]');
+    const releaseYear = (date?.getAttribute('datetime') || date?.getAttribute('content') || date?.textContent || '')
+      .match(/\b(?:19|20)\d{2}\b/)?.[0];
+    return { album, duration, releaseYear };
+  }
+
   const catalog = (() => {
     const creditNode = 'a[href*="/artists/"],[data-testid$="_ArtistName"],[data-testid$="_TrackArtists"],[data-testid$="_ArtistText"]';
     const titleNode = '[data-testid$="_TrackTitle"],[data-testid="TrackTitle"],[data-testid$="_SongTitle"]';
@@ -197,13 +207,7 @@ async function importAmazonMusicPlaylist(input, {verifier, ownerToken, signal, o
       const secondary = $(row, '[data-testid="ItemMetadata_SecondaryText"],[data-testid$="_SecondaryText"]');
       const artist = creditLinks.join(' & ') || musicText($(row, creditNode)) || parts?.[2] ||
         row.getAttribute('secondary-text') || musicText(secondary).replace(/^(?:song|track)\s*[•·]\s*/i, '');
-      const album = musicText($(row, '[data-testid$="_AlbumTitle"],a[href*="/albums/"]:not([href*="trackAsin="])'));
-      const duration = $$(row, '[aria-label]').map(el => el.getAttribute('aria-label'))
-        .find(value => /^\d{1,3}:\d\d(?::\d\d)?$/.test(value));
-      const date = $(row, 'time[datetime],[itemprop="datePublished"],[data-testid*="ReleaseYear" i],[data-testid*="ReleaseDate" i]');
-      const releaseYear = (date?.getAttribute('datetime') || date?.getAttribute('content') || date?.textContent || '')
-        .match(/\b(?:19|20)\d{2}\b/)?.[0];
-      return { row, title, artist, id, releaseYear, album, duration };
+      return { row, title, artist, id, ...trackMetadata(row) };
     }
 
     // Recognize a track from its own title link and artist in layouts without
@@ -916,39 +920,130 @@ async function importAmazonMusicPlaylist(input, {verifier, ownerToken, signal, o
     await finishAdd(doc, song);
   }
 
+  // Amazon's "Public" text labels the switch even while it is off.
+  // Prefer semantic state. Some desktop builds expose only a translated knob.
+  function creationVisibility(toggle) {
+    if (!toggle) return null;
+    const isPrivate = norm(toggle.getAttribute('aria-label')) === 'private';
+    const state = (on, source, offset) => ({
+      value: on !== isPrivate ? 'public' : 'private', source, offset
+    });
+    if (toggle.matches('input[type="checkbox"]'))
+      return toggle.indeterminate ? null : state(toggle.checked, 'checkbox');
+    for (const attr of ['aria-checked', 'aria-pressed', 'data-checked', 'data-state']) {
+      const value = toggle.getAttribute(attr);
+      if (['true', 'checked', 'on'].includes(value)) return state(true, attr);
+      if (['false', 'unchecked', 'off'].includes(value)) return state(false, attr);
+      if (value === 'mixed') return null;
+    }
+    const knob = $(toggle, byId('Toggle_ActiveKnob'));
+    if (!visible(knob)) return null;
+    const win = toggle.ownerDocument.defaultView;
+    const transform = win.getComputedStyle(knob).transform;
+    if (!transform || transform === 'none') return null;
+    const offset = new win.DOMMatrixReadOnly(transform).m41;
+    if (!Number.isFinite(offset) || offset < 0 || (offset > 0 && offset < 1)) return null;
+    return state(offset >= 1, 'knob', offset);
+  }
+
   async function fillCreate(doc) {
-    const dialog = await wait(() => shown(doc, createSelector)[0], 'Create New Playlist');
-    const field = $(dialog, '[data-testid$="CreatePlaylist_TextInput"]');
-    if (!field) throw new Error('The playlist name field is unavailable.');
-    setInput(field, name);
-    const toggle = $(dialog, '[data-testid$="CreatePlaylist_PrivacyToggle"]');
-    if (!toggle) throw new Error('The playlist privacy switch is unavailable.');
-    const privacy = () => {
-      const labels = shown(toggle.parentElement, '*').filter(el =>
-        !el.children.length && ['public', 'private'].includes(norm(el.textContent)));
-      return labels.length === 1 ? norm(labels[0].textContent) : '';
-    };
-    const state = await wait(privacy, 'an explicit Public or Private label');
-    if (state !== visibility) click(toggle);
-    await wait(() => privacy() === visibility, 'the requested visibility');
-    const save = await wait(() => {
-      const el = $(dialog, '[data-testid$="CreatePlaylist_SaveButton"]');
-      return enabled(el) && field.value === name && privacy() === visibility && el;
-    }, 'the enabled Save button with the requested name and visibility');
     const owner = doc.defaultView;
+    diagnostics.phase('Entering playlist name');
+    // The text field, switch and Save button may all be replaced by React.
+    const controls = () => {
+      if (owner.closed || owner.document !== doc) throw new RunError('The creation tab changed before Save.');
+      const dialog = unique(shown(doc, createSelector), 'Create New Playlist dialogs');
+      if (!dialog) return {};
+      const field = $(dialog, 'input[data-testid$="CreatePlaylist_TextInput"]');
+      const host = $(dialog, '[data-testid$="CreatePlaylist_PrivacyToggle"]');
+      const switchControl = '[role="switch"],input[type="checkbox"]';
+      const toggle = (host?.matches(switchControl) ? host : host && $(host, switchControl)) || host ||
+        $(dialog, '[role="switch"][aria-label="Public" i]');
+      const save = $(dialog, '[data-testid$="CreatePlaylist_SaveButton"]');
+      return {dialog, field, toggle, save, state: creationVisibility(toggle)};
+    };
+    const ready = el => visible(el) && enabled(el) && !el.closest('[inert],[aria-disabled="true"]');
+    const trace = (step, c) => {
+      report.visibilityChecks.push({step, requested: visibility, observed: c.state?.value || 'unknown',
+        source: c.state?.source, offset: c.state?.offset, nameMatches: c.field?.value === name,
+        saveEnabled: !!ready(c.save)});
+      diagnostics.checkpoint();
+    };
+    const field = await wait(() => {
+      const {field} = controls();
+      return ready(field) && !field.readOnly && field;
+    }, 'the Create New Playlist name field', 6000);
+    setInput(field, name);
+    const canSave = c => c.field?.value === name && c.state?.value === visibility &&
+      visible(c.toggle) && ready(c.save);
+
+    // Wait for two consistent observations so animation or a remount cannot
+    // make a switch look settled just as the form is about to change.
+    async function stable(check, description, timeout) {
+      let previous;
+      try {
+        return await wait(() => {
+          const c = controls();
+          const same = previous && previous.toggle === c.toggle &&
+            previous.state?.value === c.state?.value && previous.state?.offset === c.state?.offset;
+          previous = check(c) ? c : null;
+          return same && previous;
+        }, description, timeout);
+      } catch (error) {
+        if (!(error instanceof Timeout)) throw error;
+        const last = controls();
+        trace('stopped before Save', last);
+        const issue = last.field?.value !== name ? 'The playlist name did not stay in the field.' :
+          !last.state ? 'Amazon did not expose the Public switch state.' :
+          last.state.value !== visibility ? 'The switch stayed ' + last.state.value + ' instead of ' + visibility + '.' :
+          'The Save button or visibility setting did not settle.';
+        const message = issue + ' Save was not pressed. Close the dialog and retry.';
+        // The user may still be looking at the helper tab, not the import log.
+        if (last.dialog) {
+          const alert = doc.createElement('div');
+          alert.setAttribute('role', 'alert');
+          alert.style.cssText = 'background:#fff4d3;color:#452d00;padding:12px 16px;font:14px/1.4 sans-serif';
+          alert.textContent = 'Crate & Cue stopped. ' + message;
+          last.dialog.prepend(alert);
+        }
+        throw new RunError(message);
+      }
+    }
+
+    diagnostics.phase('Checking playlist visibility');
+    const initial = await stable(c => c.field?.value === name && ready(c.toggle) && c.state,
+      'the name and Public switch', 4500);
+    trace('initial state', initial);
+    if (initial.state.value !== visibility) {
+      diagnostics.phase('Setting playlist visibility to ' + visibility);
+      click(initial.toggle);
+    }
+    const confirmed = await stable(canSave, 'the requested visibility and enabled Save button', 5000);
+    trace('ready to save', confirmed);
+    diagnostics.phase('Saving playlist');
     markSavePending(true);
-    await cueStorage.flush();
-    if(field.value!==name||privacy()!==visibility)throw Error('Playlist details changed.');
-    traceDestination('Save submitted', doc);
-    click(save);
-    report.visibility = visibility + ' selected at creation';
+    let submitted = false;
     try {
-      await wait(() => owner.document !== doc || !visible(dialog) || playlistOn(doc),
-        'the create dialog to close or the playlist to open');
+      await cueStorage.flush();
+      signal.throwIfAborted();
+      const live = controls();
+      if (!canSave(live) || live.state.offset !== confirmed.state.offset) {
+        trace('changed before Save', live);
+        throw new RunError('Playlist details changed before Save. Check the playlist and retry.');
+      }
+      // Keep the pending marker after dispatch, even if acknowledgement is slow.
+      submitted = true;
+      click(live.save);
+    } finally {
+      if (!submitted) markSavePending(false);
+    }
+    report.visibility = visibility + ' selected at creation';
+    traceDestination('Save submitted', doc);
+    try {
+      await wait(() => owner.closed || owner.document !== doc || !shown(doc, createSelector).length || playlistOn(doc),
+        'the create dialog to close or the playlist to open', 6000);
     } catch (error) {
       if (!(error instanceof Timeout)) throw error;
-      // Save may have reached the server. Discover the destination before
-      // doing anything else; the pending marker prevents a second create.
       traceDestination('Save acknowledgement delayed', doc, error.message);
     }
   }
@@ -1316,7 +1411,7 @@ async function importAmazonMusicPlaylist(input, {verifier, ownerToken, signal, o
       if (!title && !id) return null;
       const artist = namedValues(artists).join(' & ') || parts?.[2] || musicText($(row, secondary)) ||
         row.getAttribute('secondary-text') || '';
-      return {title, artist, id};
+      return {title, artist, id, ...trackMetadata(row)};
     }
     function position(row, area) {
       for (let el = row; el && el !== area; el = el.parentElement) {
@@ -1527,7 +1622,7 @@ async function importAmazonMusicPlaylist(input, {verifier, ownerToken, signal, o
       const line = cueSession.getItem('amazonMusic.import.latest')?.split('\n')[1];
       if (!line) return false;
       const previous = JSON.parse(line);
-      return norm(previous.playlist) === norm(name) && previous.visibility === 'Public selected at creation' &&
+      return norm(previous.playlist) === norm(name) && ['public selected at creation', 'private selected at creation'].includes(norm(previous.visibility)) &&
         previous.complete === false && !previous.playlistScans?.length;
     } catch { return false; }
   }
@@ -1634,7 +1729,7 @@ async function importAmazonMusicPlaylist(input, {verifier, ownerToken, signal, o
     report.url = actual;
     markSavePending(false);
     traceDestination('verified playlist title', audit.document);
-    report.visibility = binding?.missing ? visibility + ' requested' : 'unchanged';
+    if (report.visibility === 'unverified') report.visibility = binding?.missing ? visibility + ' requested' : 'unchanged';
     existing = await membership(audit.document, { recordings: initialRecordings });
     return true;
   }
@@ -1755,7 +1850,8 @@ async function importAmazonMusicPlaylist(input, {verifier, ownerToken, signal, o
         const d=decisions[row.index-1];
         if(d.status==='Duplicate'){row.status='duplicate input';return false;}
         if(d.record){row.status='already present';row.track=d.record.id;row.verified=true;return false;}
-        if(d.status==='Review'&&d.candidates?.length&&!row.request.chosenId){
+        const alternative = row.request.searchAlternative && d.candidates?.some(c => c.savedCandidate);
+        if(d.status==='Review'&&d.candidates?.length&&!row.request.chosenId&&!alternative){
           row.status='needs review';row.detail=d.reason;return false;
         }
         return true;

@@ -66,25 +66,63 @@ const cueStudio = (() => {
       notice.setAttribute('role', 'alert');
       wrap.append(notice);
     }
-    wrap.append(
-      node(
-        'div',
-        P.counts(rows) + (extras.length ? '  ·  ' + extras.length + ' additional in destination' : '')
-      )
-    );
+    const summary = node('div');
+    summary.setAttribute('role', 'status');
+    wrap.append(summary);
     const tools = node('div', null, 'actions'),
       filter = node('select'),
       list = node('div', null, 'cc-list');
     filter.setAttribute('aria-label', 'Filter comparison by status');
-    const all = [...rows, ...extras];
-    for (const k of ['All', ...new Set(all.map((r) => r.status))]) filter.add(new Option(k, k));
+    let all;
+    function summarize() {
+      const current = filter.value;
+      all = [...rows, ...extras];
+      const fullReview = cuePlayer.id === 'amazon' && !plan.partial && !binding.partial &&
+        rows.every(r => ['Already present', 'Duplicate', 'Review'].includes(r.status));
+      summary.textContent = P.counts(rows) + (fullReview ? '  ·  0 missing' : '') +
+        (extras.length ? '  ·  ' + extras.length + ' additional in destination' : '');
+      filter.replaceChildren();
+      for (const k of ['All', ...new Set(all.map(r => r.status))]) filter.add(new Option(k, k));
+      if (all.some(r => r.status === current)) filter.value = current;
+    }
+    summarize();
+    if (rows.some(r => r.status === 'Review' && r.candidates?.some(c => c.savedCandidate)) &&
+        rows.every(r => ['Already present', 'Duplicate', 'Review'].includes(r.status))) filter.value = 'Review';
     const writable = !plan.readOnly && !plan.done && group.mode !== 'compareOnly';
     const shown = () => all.filter((r) => filter.value === 'All' || r.status === filter.value);
     let limit = 150;
+    // This decision only changes this comparison. It is never a catalog choice or a save.
+    function acceptSaved(r, candidate) {
+      if (candidate) {
+        const slot = extras.findIndex(x => x.song === candidate.record);
+        if (slot < 0) return;
+        r.accepted = { previous: r.reason, score: r.score, extra: extras.splice(slot, 1)[0], slot };
+        r.status = 'Already present';
+        r.record = candidate.record;
+        r.score = candidate.score;
+        r.reason = 'Accepted for this comparison · ' + P.label(r.record);
+      } else {
+        const { previous, score, extra, slot } = r.accepted;
+        extras.splice(slot, 0, extra);
+        r.status = 'Review';
+        r.record = null;
+        r.score = score;
+        r.reason = previous;
+        delete r.accepted;
+      }
+      r.selected = false;
+      delete r.song.searchAlternative;
+      summarize();
+      draw();
+      onChange('comparison');
+    }
     function draw() {
       list.replaceChildren();
       const showing = shown();
+      const available = new Set(extras.map(e => e.song));
       for (const r of showing.slice(0, limit)) {
+        const savedReview = !plan.done && !r.catalog && r.status === 'Review' &&
+          r.candidates?.some(c => c.savedCandidate);
         const maySelect =
           writable &&
           (r.status === 'Missing' || r.status === 'Unconfirmed' ||
@@ -105,6 +143,19 @@ const cueStudio = (() => {
         item.append(document.createTextNode((r.index ? r.index + '. ' : '') + P.label(r.song)));
         item.append(node('strong', r.status + (r.score != null ? ' · ' + r.score + '/100' : '')));
         if (r.reason) item.append(node('small', r.reason));
+        if (r.accepted && !plan.done) item.append(button('Undo saved match', () => acceptSaved(r)));
+        if (savedReview && writable) {
+          const option = node('label');
+          const check = node('input');
+          check.type = 'checkbox';
+          check.checked = !!r.selected;
+          check.onchange = () => {
+            r.song.searchAlternative = r.selected = check.checked;
+            onChange();
+          };
+          option.append(check, document.createTextNode('Search for the requested version instead'));
+          item.append(option);
+        }
         if (maySelect && r.status === 'Review')
           item.append(node('small', cuePlayer.id === 'amazon' ?
             'Artist missing. Check the first-song option before selecting this title.' :
@@ -114,6 +165,7 @@ const cueStudio = (() => {
         if (r.candidates?.length) {
           const details = node('details');
           details.append(node('summary', 'Match evidence'));
+          details.open = !!savedReview && rows.length <= 150;
           for (const c of r.candidates) {
             const id = c.record.trackId || c.record.id;
             details.append(
@@ -128,6 +180,9 @@ const cueStudio = (() => {
                     .join(' · ')
                 )
               );
+            if (savedReview && c.savedCandidate && available.has(c.record)) {
+              details.append(button('Count as present', () => acceptSaved(r, c)));
+            }
             if (writable && r.catalog && id) {
               const b = button('Choose this recording', () => {
                 if (!confirm('Use ' + P.label(c.record) + ' (' + id + ') for ' + P.label(r.song) + '?')) return;
@@ -167,7 +222,10 @@ const cueStudio = (() => {
         tools.append(
           button(name, () => {
             for (const r of shown())
-              if (!value || (!r.pending && ['Ready', 'Missing', 'Unconfirmed'].includes(r.status))) r.selected = value;
+              if (!value || (!r.pending && ['Ready', 'Missing', 'Unconfirmed'].includes(r.status))) {
+                r.selected = value;
+                if (!value && r.song.searchAlternative) delete r.song.searchAlternative;
+              }
             draw();
             onChange();
           })
@@ -176,6 +234,7 @@ const cueStudio = (() => {
     wrap.append(tools, list);
     if (writable && cuePlayer.id === 'amazon' && group.matching !== 'strict' &&
         rows.some(r => ['Missing', 'Review', 'Unconfirmed'].includes(r.status) &&
+          !r.candidates?.some(c => c.savedCandidate) &&
           P.useAmazonOrder(r.song, {...P.policyFor(group), amazonFirst: true}))) {
       const option = node('label', null, 'cc-item');
       const check = node('input');
@@ -720,7 +779,8 @@ const cueStudio = (() => {
         plans
           .filter((p) => !p.readOnly && !p.done && p.group.mode !== 'compareOnly')
           .flatMap((p) => p.rows.filter((r) => r.selected));
-      function update() {
+      function update(action) {
+        if (action === 'comparison') message(P.counts(plans.flatMap(p => p.rows)) + ' · Updated locally');
         const n = selected().length;
         $('run').hidden = $('resolve').hidden = !n || !auto || busy;
         $('run').textContent = 'Approve & save · ' + n;
@@ -982,9 +1042,12 @@ const cueStudio = (() => {
             if (!target) throw Error('No matching destination group for ' + group.name);
             if (!local && cueMatch.norm(target.name) !== cueMatch.norm(group.name))
               throw Error('Open the matching destination or rename this group first.');
-            const partial = target.partial || target.songs.some((s) => s.invalid);
-            const diff = cueMatch.compare(group.songs, target.songs, {
-              strict: group.matching === 'strict',
+            const policy = P.policyFor(group);
+            const localAmazon = local && policy.provider === 'amazon';
+            const saved = localAmazon ? P.normalizeLinks(target.songs, policy) : target.songs;
+            const partial = target.partial || saved.some(s => s.invalid);
+            const diff = cueMatch.compare(group.songs, saved, {
+              ...(localAmazon ? policy : { strict: group.matching === 'strict' }),
               partial,
             });
             plan = {

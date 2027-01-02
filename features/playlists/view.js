@@ -24,7 +24,7 @@ function mountPlaylistCreator(root, {service} = {}) {
       </div>
       <details id="playlist-preview" hidden><summary></summary><ol aria-label="Parsed songs"></ol></details>
       <p class="hint" id="public-note">Check the destination before searching. Existing playlist visibility stays unchanged.</p>
-      <label id="amazon-visibility">New playlist visibility <select id="am-privacy"><option value="private">Private</option><option value="public">Public</option></select></label>
+      <label id="amazon-visibility">New playlist visibility <select id="am-privacy"><option value="public">Public</option><option value="private">Private</option></select></label>
       <div id="destination-review" hidden></div>
       <div class="actions">
         <button class="primary" id="import" aria-describedby="public-note">Check playlist</button>
@@ -232,6 +232,30 @@ function mountPlaylistCreator(root, {service} = {}) {
   }
   el('open-studio').onclick=()=>toStudio();
   el('compare-list').onclick=()=>toStudio(true);
+  function logComparison(plan) {
+    const scan = plan.binding.scan;
+    if (!scan || cuePlans.level() === 'Off') return;
+    const { rows, group, binding } = plan;
+    const count = status => rows.filter(r => r.status === status).length;
+    const comparison = {
+      present: count('Already present'), accepted: rows.filter(r => r.accepted).length,
+      review: count('Review'), missing: count('Missing'), unconfirmed: count('Unconfirmed')
+    };
+    const info = {run:token,stage:'destination review',requested:rows.length,playlistScans:[scan],submitted:0,comparison};
+    const lines = [playerName+' · '+group.name, JSON.stringify(info),
+      binding.warning || 'Read '+scan.observed+' playlist entries.'];
+    const label = song => cuePlans.label(song).replace(/[\r\n]+/g,' ');
+    for (const r of rows) {
+      if (!['Missing','Review','Unconfirmed'].includes(r.status) && !r.accepted) continue;
+      lines.push('#'+r.index+' '+r.status+' · '+label(r.song)+' · '+r.reason.replace(/[\r\n]+/g,' '));
+      if (r.status === 'Review') {
+        for (const c of (r.candidates || []).slice(0,3))
+          lines.push('  Saved · '+label(c.record)+' · '+(c.record.id || c.record.trackId || 'ID unavailable'));
+      }
+    }
+    lines.push(cuePlans.counts(rows) + (!binding.partial && !comparison.missing ? '  ·  0 missing' : ''));
+    showLog(lines.join('\n'), token);
+  }
   function decision(plan,settings,signal){
     planView.hidden=false;
     const next=document.createElement('button');
@@ -239,15 +263,24 @@ function mountPlaylistCreator(root, {service} = {}) {
     const back=document.createElement('button');back.textContent='Back to editing';back.id='cancel-plan';
     const retry=document.createElement('button');
     retry.id='rescan-playlist';retry.textContent='Rescan playlist';retry.hidden=!plan.binding.partial;
-    const updateCount=()=>{
+    const updateCount=action=>{
+      if (action==='comparison') logComparison(plan);
+      const covered = !plan.binding.partial && plan.rows.every(r=>['Already present','Duplicate'].includes(r.status));
+      el('import-status').textContent=plan.binding.partial?'Partial scan · review required':
+        covered?'All requested songs are already present':'Review before searching';
       const n=plan.rows.filter(r=>r.selected).length;
       next.disabled=!n;
-      next.textContent=(plan.binding.missing?'Create & search':'Search & save')+' · '+n+' selected';
+      next.textContent=covered?'Nothing to add':(plan.binding.missing?'Create & search':'Search & save')+' · '+n+' selected';
     };
     cueStudio.renderPlan(planView,plan,updateCount);
     updateCount();
+    if (!service && plan.binding.missing && settings.privacy === 'public') {
+      const note = document.createElement('p');
+      note.className = 'hint';
+      note.textContent = 'Anyone can see this new public playlist. Choose Back to editing to make it private.';
+      planView.append(note);
+    }
     planView.append(next,retry,back);
-    el('import-status').textContent=plan.binding.partial?'Partial scan · review required':'Review before searching';
     (plan.binding.partial ? planView : next).scrollIntoView({block:'nearest'});
     return new Promise(resolve=>{
       const finish=value=>{signal.removeEventListener('abort',cancel);resolve(value);};
@@ -321,12 +354,7 @@ function mountPlaylistCreator(root, {service} = {}) {
         abort.signal.throwIfAborted();
         showDestination(plan.binding.url);
         cuePlans.note('Info','Review',{count:plan.rows.length,missing:plan.rows.filter(r=>r.status==='Missing').length});
-        if (plan.binding.scan && cuePlans.level()!=='Off') {
-          const scan=plan.binding.scan;
-          showLog(playerName+' · '+input.albumName+'\n'+JSON.stringify({run:token,stage:'destination review',
-            requested:input.songs.length,playlistScans:[scan],submitted:0})+'\n'+
-            (plan.binding.warning || 'Read '+scan.observed+' playlist entries.')+'\n'+cuePlans.counts(plan.rows), token);
-        }
+        logComparison(plan);
         const action=await decision(plan,settings,abort.signal);
         if (!action) {el('import-status').textContent='No changes made';return;}
         if (action!=='rescan') break;
@@ -338,7 +366,11 @@ function mountPlaylistCreator(root, {service} = {}) {
       }
       abort.signal.throwIfAborted();
       verifier=cuePlans.helper(token);
-      const selected=plan.rows.flatMap((r,i)=>r.selected||r.status==='Already present'||(r.status==='Duplicate'&&plan.rows.some(x=>(x.selected||x.status==='Already present')&&cueMatch.identity(r.song)===cueMatch.identity(x.song)))?[i]:[]);
+      // A manually accepted alternative must never be sent to the search queue.
+      const included = r => !r.accepted && (r.selected || r.status === 'Already present');
+      const includedKeys = new Set(plan.rows.filter(included).map(r => cueMatch.identity(r.song)));
+      const selected = plan.rows.flatMap((r,i) =>
+        included(r) || (r.status === 'Duplicate' && includedKeys.has(cueMatch.identity(r.song))) ? [i] : []);
       planView.hidden=true;
       cuePlans.note('Info','Approved playlist',{count:plan.rows.filter(r=>r.selected).length});
       const prepared=cuePlans.input(group);
